@@ -1,0 +1,496 @@
+#!/usr/bin/env python3
+"""Reuse bggg Markdown conversion, then apply a local account's WeChat layout."""
+
+import argparse
+import base64
+import copy
+import json
+import mimetypes
+from pathlib import Path
+import re
+import subprocess
+import tempfile
+from html import escape
+from io import BytesIO
+
+from bs4 import BeautifulSoup, NavigableString
+from PIL import Image
+
+
+def style(tag, **changes):
+    current = {}
+    for part in tag.get("style", "").split(";"):
+        if ":" in part:
+            key, value = part.split(":", 1)
+            current[key.strip()] = value.strip()
+    for key, value in changes.items():
+        key = key.replace("_", "-")
+        if value is None:
+            current.pop(key, None)
+        else:
+            current[key] = value
+    tag["style"] = ";".join(f"{key}:{value}" for key, value in current.items()) + ";"
+
+
+def data_uri(path):
+    kind = mimetypes.guess_type(path.name)[0] or "image/png"
+    return f"data:{kind};base64,{base64.b64encode(path.read_bytes()).decode('ascii')}"
+
+
+def crop_data_uri(src, crop):
+    if not crop or not src.startswith("data:image/"):
+        return src
+    fractions = [float(value) for value in re.findall(r"\d+(?:\.\d+)?", crop)]
+    if len(fractions) != 4 or not (0 <= fractions[0] < fractions[2] <= 1 and 0 <= fractions[1] < fractions[3] <= 1):
+        raise ValueError(f"Invalid Feishu image crop: {crop}")
+    mime = src.split(";", 1)[0][5:]
+    output_mime = "image/jpeg" if mime == "image/jpeg" else "image/png"
+    with Image.open(BytesIO(base64.b64decode(src.split(",", 1)[1]))) as picture:
+        box = (round(fractions[0] * picture.width), round(fractions[1] * picture.height), round(fractions[2] * picture.width), round(fractions[3] * picture.height))
+        clipped = picture.crop(box)
+        buffer = BytesIO()
+        if output_mime == "image/jpeg" and clipped.mode not in ("RGB", "L"):
+            clipped = clipped.convert("RGB")
+        clipped.save(buffer, format="JPEG" if output_mime == "image/jpeg" else "PNG")
+    return f"data:{output_mime};base64,{base64.b64encode(buffer.getvalue()).decode('ascii')}"
+
+
+def question_blocks(markdown):
+    blocks = []
+
+    def replace(match):
+        blocks.append([line.strip() for line in match.group(1).splitlines() if line.strip()])
+        return f"\n\nGZHQUESTION{len(blocks) - 1}END\n\n"
+
+    return re.sub(r"(?ms)^:::question\s*\n(.*?)\n:::\s*$", replace, markdown), blocks
+
+
+def absolute_image_paths(markdown, source_dir):
+    def replace(match):
+        path = match.group(2)
+        if path.startswith(("http://", "https://", "data:")) or Path(path).is_absolute():
+            return match.group(0)
+        return f"![{match.group(1)}]({(source_dir / path).resolve().as_posix()})"
+
+    return re.sub(r"!\[([^\]]*)\]\(([^)]+)\)", replace, markdown)
+
+
+def extract_grids(markdown):
+    grids = []
+
+    def replace(match):
+        columns = []
+        for ratio, body in re.findall(r'<column width-ratio="([\d.]+)">(.*?)</column>', match.group(1), re.S):
+            images = re.findall(r'!\[([^\]]*)\]\(([^)]+)\)', body)
+            if images:
+                columns.append((float(ratio), images))
+        if len(columns) < 2:
+            return match.group(0)
+        placeholders = []
+        for start in range(0, len(columns), 3):
+            grids.append(columns[start:start + 3])
+            placeholders.append(f"GZHGRID{len(grids)-1}END")
+        return "\n\n" + "\n\n".join(placeholders) + "\n\n"
+
+    markdown = re.sub(r'<grid>\s*(.*?)\s*</grid>', replace, markdown, flags=re.S)
+    # Feishu exports occasional single-star literal emphasis; do not expose Markdown tokens.
+    markdown = re.sub(r'(?<!\*)\*([^*\n]+)\*(?!\*)', r'\1', markdown)
+    return markdown, grids
+
+
+def protect_list_markers(markdown):
+    markers = []
+    pattern = re.compile(r"^(\s*)([①-⑳]|\d{1,2}[.、．)]|[（(]\d{1,2}[）)]|[一二三四五六七八九十]+[、.．]|[●•·]|[-+*])\s+(.+)$")
+    lines = []
+    for line in markdown.splitlines():
+        match = pattern.match(line)
+        if match:
+            _, marker, body = match.groups()
+            markers.append("●" if marker in ("-", "+", "*") else marker)
+            line = f"GZHLIST{len(markers)-1}END {body}"
+        lines.append(line)
+    return "\n".join(lines) + "\n", markers
+
+
+def make_grid(soup, columns, index, config):
+    group = soup.new_tag("section", style="width:100%;max-width:100%;margin:22px auto 26px;font-size:0;line-height:0;text-align:center;box-sizing:border-box;")
+    group["data-grid"] = str(index)
+    group["data-layout"] = "side"
+    total = sum(ratio for ratio, _ in columns)
+    for ratio, images in columns:
+        cell_width = f"{ratio / total * 100:.3f}%"
+        cell = soup.new_tag("section", style=f"display:inline-block;width:{cell_width};vertical-align:top;padding:0 2px;box-sizing:border-box;line-height:normal;")
+        cell["data-grid-column"] = ""
+        cell["data-source-ratio"] = cell_width
+        for image_index, (alt, path) in enumerate(images):
+            item = soup.new_tag("section", style=f"margin:0 0 {'12px' if image_index < len(images) - 1 else '0'};")
+            wrap = soup.new_tag("section", style=f"width:100%;margin:0 auto;border:2px solid {config['pale']};border-radius:10px;padding:4px;box-sizing:border-box;")
+            wrap["data-image-wrap"] = ""
+            img = soup.new_tag("img", src=data_uri(Path(path)), alt=alt, style="display:block;width:100%;height:auto;margin:0 auto;")
+            wrap.append(img)
+            item.append(wrap)
+            cell.append(item)
+        group.append(cell)
+    return group
+
+
+def promote_numbered_sections(markdown):
+    lines = []
+    for line in markdown.splitlines():
+        match = re.match(r"^(#{3,6})\s+(.+?)\s*$", line)
+        if match:
+            level, text = match.groups()
+            heading = text.strip().strip("*").strip()
+            if re.match(r"^(?:\d{1,2}|[一二三四五六七八九十]+)(?:\s+|[.．、])", heading):
+                line = f"## {heading}"
+            elif len(level) >= 4:
+                line = f"### {text}"
+        lines.append(line)
+    return "\n".join(lines) + "\n"
+
+
+def make_heading(soup, number, text, config):
+    accent = config["accent"]
+    pale = config["pale"]
+    split = config.get("heading") == "split"
+    outer = soup.new_tag("section", style="margin:58px 0 25px;text-align:center;")
+    outer["data-heading"] = ""
+    motif = soup.new_tag("section", style=f"display:{'block' if split else 'none'};height:20px;width:20%;margin:0 0 4px;text-align:left;")
+    motif["data-motif"] = ""
+    motif.append(BeautifulSoup(
+        f'<span style="display:inline-block;width:76px;height:18px;background:{accent};clip-path:polygon(0 0,100% 0,88% 100%,0 100%);"></span>'
+        f'<span style="display:inline-block;width:7px;height:20px;background:{accent};transform:skew(-25deg);margin-left:1px;"></span>'
+        f'<span style="display:inline-block;width:4px;height:20px;background:{accent};transform:skew(-25deg);margin-left:6px;"></span>'
+        f'<span style="display:inline-block;width:2px;height:20px;background:{accent};transform:skew(-25deg);margin-left:6px;"></span>', "html.parser"))
+    outer.append(motif)
+    n = soup.new_tag("section", style=f"font-size:62px;line-height:1;font-weight:900;color:{pale};margin:0 0 3px;")
+    n["data-heading-number"] = ""
+    n.string = number
+    outer.append(n)
+    title = soup.new_tag("section", style="font-size:19px;line-height:1.4;font-weight:800;color:#181818;")
+    title["data-heading-title"] = ""
+    title.string = re.sub(r"^\s*(?:\d{2}\s*)?[|｜、.．]?\s*", "", text)
+    outer.append(title)
+    line = soup.new_tag("section", style=(f"width:18%;border-top:2px solid #e9a5b4;margin:10px 0 0 auto;" if split else "width:16%;border-top:1px dashed #aaa;margin:9px auto 0;"))
+    line["data-heading-line"] = ""
+    outer.append(line)
+    return outer
+
+
+def make_question(soup, lines):
+    card = soup.new_tag("section", style="border:1px solid #d29aa8;border-radius:8px;margin:30px 0;overflow:hidden;background:#fff;")
+    header = soup.new_tag("section", style="background:#fff3f6;padding:13px 18px;font-size:15px;font-weight:800;line-height:1.5;color:#181818;")
+    header.string = "💬 互动提问"
+    card.append(header)
+    body = soup.new_tag("section", style="padding:14px 18px 16px;background:#fff;")
+    for index, line in enumerate(lines):
+        p = soup.new_tag("p", style=("margin:0;font-size:15px;line-height:1.8;font-weight:700;color:#181818;" if index == 0 else "margin:7px 0 0;font-size:15px;line-height:1.8;color:#777;"))
+        p.string = line
+        body.append(p)
+    card.append(body)
+    return card
+
+
+def make_list_row(soup, marker_text, body_parts, accent):
+    row = soup.new_tag("section", style="display:block;line-height:28px;background:#fff;border:1px solid #e5e5e5;border-radius:6px;padding:12px 15px;margin:0 0 9px;")
+    row["data-list-row"] = ""
+    marker_width = max(22, len(marker_text) * 13)
+    mark = soup.new_tag("span", style=f"display:inline-block;vertical-align:middle;position:relative;top:-3px;width:{marker_width}px;margin-right:8px;font-size:20px;font-weight:800;line-height:28px;color:{accent};text-align:center;")
+    mark.string = marker_text
+    mark["data-list-marker"] = marker_text
+    body = soup.new_tag("span", style="display:inline;vertical-align:middle;font-size:15px;line-height:28px;color:#303030;")
+    for child in body_parts:
+        part = copy.deepcopy(child)
+        if isinstance(part, NavigableString):
+            part = str(part).lstrip("\u00a0 ")
+        if part:
+            body.append(part)
+    row.extend([mark, body])
+    return row
+
+
+def transform(soup, root, config, questions, grids, image_meta, list_markers):
+    colors = {
+        "#f5f7f4": "#ffffff", "#303832": "#303030", "#7a837c": "#777777",
+        "#f3f8f1": "#fff3f6", "#eef7eb": "#fff3f6",
+        "#57b560": config["accent"], "#2f7d3b": config["accent"],
+        "#161a17": "#181818", "#dfe8dd": "#e9e9e9", "#dbe6d8": config["pale"],
+    }
+    for tag in root.find_all(True):
+        if tag.has_attr("style"):
+            value = tag["style"]
+            for old, new in colors.items():
+                value = value.replace(old, new)
+            tag["style"] = value
+    root["style"] = "max-width:600px;margin:0 auto;padding:28px 22px 46px;background:#fff;text-align:justify;box-sizing:border-box;"
+
+    for p in root.find_all("p"):
+        if "font-size:15.5px" in p.get("style", ""):
+            style(p, font_size="15px", line_height="2", margin="0 0 18px", letter_spacing="1px", color="#303030", text_align="justify")
+    for span in root.find_all("span"):
+        value = span.get("style", "")
+        if "rgba(87,181,96" in value and re.search(r"\d", span.get_text()):
+            style(span, background=None, padding=None, border_radius=None, color=config["accent"], font_weight="700")
+        if "text-decoration:underline" in value:
+            span["data-underline"] = ""
+            style(span, text_decoration_line="underline", text_decoration_style="dashed", text_decoration_color=config["muted_accent"], text_decoration_thickness="1px", text_underline_offset="5px")
+        if "box-shadow:inset" in value:
+            span["data-highlight"] = ""
+            style(span, box_shadow="none", background=config["highlight"], color="#181818", font_weight="700")
+
+    for tag in list(root.find_all("section", recursive=False)):
+        if tag.parent is not root:
+            continue
+        number = tag.find("section", style=lambda value: value and "font-size:38px" in value)
+        if number:
+            text_section = number.find_next_sibling("section")
+            title = text_section.get_text(" ", strip=True) if text_section else ""
+            if title in ("参考资料", "参考文献"):
+                box = soup.new_tag("section", style="border:1px solid #e5e5e5;border-radius:7px;padding:14px 17px;margin:31px 0;background:#fbfbfb;color:#555;")
+                box["data-reference"] = ""
+                label = soup.new_tag("section", style=f"font-size:13px;line-height:1.6;letter-spacing:1px;color:{config['reference_title']};font-weight:800;text-align:center;border-bottom:1px dashed #aaa;margin:0 0 10px;padding-bottom:5px;")
+                label.string = "参考资料"
+                box.append(label)
+                scroll = soup.new_tag("section", style="max-height:125px;overflow-y:auto;")
+                sibling = tag.find_next_sibling()
+                while sibling and sibling.name == "p":
+                    next_sibling = sibling.find_next_sibling()
+                    style(sibling, font_size="12px", line_height="1.45", margin="0 0 5px", letter_spacing="0.4px", color="#555555")
+                    scroll.append(sibling.extract())
+                    sibling = next_sibling
+                box.append(scroll)
+                tag.replace_with(box)
+            else:
+                tag.replace_with(make_heading(soup, number.get_text(strip=True), title, config))
+            continue
+        if "border-left:3px" in tag.get("style", ""):
+            tag["data-subheading"] = ""
+            style(tag, font_size="15px", line_height="1.7", margin="40px 0 16px", border_left=f"3px solid {config['accent']}", color="#181818")
+
+    for tag in list(root.find_all("section", recursive=False)):
+        rows = tag.find_all("p", recursive=False)
+        if not rows or not all(p.find("span", recursive=False) for p in rows):
+            continue
+        if not all(re.fullmatch(r"\d+[.)、．]?|[①-⑳]|[●•·]|[（(]\d+[）)]|[一二三四五六七八九十]+[、.．]", p.find("span", recursive=False).get_text(strip=True)) for p in rows):
+            continue
+        style(tag, margin="20px 0 24px")
+        for p in rows:
+            marker = p.find("span", recursive=False)
+            p.replace_with(make_list_row(soup, marker.get_text(strip=True), [child for child in p.contents if child is not marker], config["accent"]))
+
+    for p in list(root.find_all("p", recursive=False)):
+        if not p.contents:
+            continue
+        first_node = p.contents[0]
+        first = first_node.get_text() if getattr(first_node, "name", None) else str(first_node)
+        protected = re.match(r"^\s*GZHLIST(\d+)END\s*", first)
+        if protected:
+            marker_text = list_markers[int(protected.group(1))]
+            if isinstance(first_node, NavigableString):
+                body_parts = [first[protected.end():], *p.contents[1:]]
+            else:
+                remaining = copy.deepcopy(first_node)
+                remaining.string = first[protected.end():]
+                body_parts = [remaining, *p.contents[1:]]
+            p.replace_with(make_list_row(soup, marker_text, body_parts, config["accent"]))
+            continue
+        match = re.match(r"^\s*([①-⑳]|(?:\d{1,2}|[一二三四五六七八九十]+)[.、．)](?!\d)|[（(](?:\d{1,2}|[一二三四五六七八九十]+)[）)]|[●•·])\s*", first)
+        if not match:
+            continue
+        if isinstance(first_node, NavigableString):
+            body_parts = [first[match.end():], *p.contents[1:]]
+        else:
+            remaining = copy.deepcopy(first_node)
+            remaining.string = first[match.end():]
+            body_parts = [remaining, *p.contents[1:]]
+        p.replace_with(make_list_row(soup, match.group(1), body_parts, config["accent"]))
+
+    for p in list(root.find_all("p")):
+        match = re.fullmatch(r"GZHQUESTION(\d+)END", p.get_text(strip=True))
+        if match:
+            p.replace_with(make_question(soup, questions[int(match.group(1))]))
+
+    for p in list(root.find_all("p")):
+        match = re.fullmatch(r"GZHGRID(\d+)END", p.get_text(strip=True))
+        if match:
+            p.replace_with(make_grid(soup, grids[int(match.group(1))], int(match.group(1)), config))
+
+    for index, img in enumerate(root.find_all("img"), 1):
+        img["data-image"] = str(index)
+        meta = image_meta[index - 1] if index <= len(image_meta) else {}
+        original_src = img.get("src", "")
+        original_width = 0
+        if original_src.startswith("data:"):
+            with Image.open(BytesIO(base64.b64decode(original_src.split(",", 1)[1]))) as original:
+                original_width = original.width
+        src = crop_data_uri(original_src, meta.get("crop"))
+        img["src"] = src
+        width = height = 0
+        if src.startswith("data:"):
+            try:
+                with Image.open(BytesIO(base64.b64decode(src.split(",", 1)[1]))) as picture:
+                    width, height = picture.size
+            except (ValueError, OSError):
+                pass
+        if width:
+            img["data-w"] = str(width)
+        square = bool(width and height and 0.95 <= width / height <= 1.05)
+        meme = square or bool(re.search(r"表情包|梗图|思考ing|meme|gif", img.get("alt", ""), re.I))
+        if meta.get("kind") in ("meme", "image"):
+            meme = meta["kind"] == "meme"
+        img["data-kind"] = "meme" if meme else "image"
+        img["data-original-size"] = f"{width}×{height}"
+        in_grid = img.find_parent(attrs={"data-grid": True}) is not None
+        wrap = img.find_parent(attrs={"data-image-wrap": True}) if in_grid else img.parent
+        if not in_grid:
+            try:
+                original_display_width = round(original_width * float(meta.get("scale", 0)))
+            except (TypeError, ValueError):
+                original_display_width = 0
+            # The desktop reading area is 600 - 2*22 = 556px. Keep its
+            # approximate Feishu size, but use a percentage for phone widths.
+            target_width = "42%" if meme else (f"{max(36, min(90, round(original_display_width / 556 * 100)))}%" if original_display_width else "78%")
+            img["data-default-width"] = target_width
+            wrap["data-image-wrap"] = ""
+            style(wrap, width=target_width, max_width="100%", margin="24px auto 28px")
+        img["style"] = "width:100%;max-width:100%;height:auto;display:block;margin:0 auto;box-sizing:border-box;"
+        frame_on = (not meme) if meta.get("frame") not in ("on", "off") else meta["frame"] == "on"
+        wrap["data-frame"] = "on" if frame_on else "off"
+        if not frame_on:
+            style(wrap, border="0", padding="0", border_radius="0")
+        else:
+            style(wrap, border=f"2px solid {config['pale']}", border_radius="10px", padding="10px")
+        if meta.get("caption"):
+            if not in_grid:
+                style(wrap, margin_bottom="0")
+            caption = soup.new_tag("p", style="font-size:12px;line-height:1.5;color:#777;margin:6px auto 0;text-align:center;")
+            caption.string = meta["caption"]
+            wrap.insert_after(caption)
+        if meta.get("href"):
+            link = soup.new_tag("a", href=meta["href"], style="display:block;text-decoration:none;")
+            img.wrap(link)
+
+    for key, at_start in (("footer_image", False),):
+        path = config.get(key)
+        if not path:
+            continue
+        asset = Path(path).expanduser()
+        if not asset.is_file():
+            raise FileNotFoundError(f"{key}: {asset}")
+        img = soup.new_tag("img", src=data_uri(asset), alt="", style=("display:block;width:124px;max-width:100%;height:auto;margin:0 0 25px;" if at_start else "display:block;width:100%;max-width:100%;height:auto;margin:32px 0 0;"))
+        with Image.open(asset) as picture:
+            img["data-w"] = str(picture.width)
+        if at_start:
+            root.insert(0, img)
+        else:
+            root.append(img)
+
+
+def shell(fragment, title):
+    controls = '''<button id="copy" type="button">一键复制整个正文</button><small id="status">本页图片用于本地预览；公众号后台保存时可能清除内嵌图片，需上传到微信后复核。</small><h2>排版样式</h2>
+<label>一级标题<select id="heading"><option value="center">居中浅红编号＋灰虚线</option><option value="split">居中分块＋红色速度斜纹</option></select></label>
+<label>二级标题<select id="sub"><option value="red">左侧红竖线</option><option value="gray">左侧灰竖线</option><option value="dash">左侧红短横</option><option value="dot">左侧红方点</option><option value="underline">黑字＋淡红底线</option></select></label>
+<label>虚线下划线<select id="underline"><option value="red">柔和玫红虚线</option><option value="gray">灰色虚线</option></select></label>
+<label>整字高亮<select id="highlight"><option value="yellow">极淡黄</option><option value="pink">极淡粉</option><option value="blue">极淡蓝</option><option value="mint">极淡绿</option></select></label>
+<label>分点排法<select id="list"><option value="cards">白底细边卡片</option><option value="plain">仅细分隔线</option></select></label>
+<label>分点符号<select id="mark"><option value="source">按飞书原稿</option><option value="digit">数字 1 2 3</option><option value="bullet">圆点 ●</option></select></label>
+<label>参考文献<select id="ref"><option value="plain">白灰底边框模块</option><option value="soft">暖白灰底边框模块</option></select></label>
+<label>表格表头<select id="table"><option value="light">浅红底＋黑字</option><option value="red">品牌红底＋白字</option></select></label>
+<details><summary>逐张调整图片大小与边框</summary><div id="image-controls"></div></details><details><summary>并排图片布局</summary><div id="grid-controls"></div></details>'''
+    script = r'''const article=document.querySelector('#article > section'),status=document.querySelector('#status');
+const $=(s,r=document)=>r.querySelector(s), $$=(s,r=document)=>[...r.querySelectorAll(s)];
+const options=['heading','sub','underline','highlight','list','mark','ref','table'];
+function apply(){
+  const o=Object.fromEntries(options.map(id=>[id,$('#'+id).value]));
+  $$('[data-heading]',article).forEach(el=>{const split=o.heading==='split';el.style.padding=split?'20px 0 24px':'0';$('[data-motif]',el).style.display=split?'block':'none';$('[data-heading-line]',el).style.cssText=split?'width:18%;border-top:2px solid #e9a5b4;margin:10px 0 0 auto;':'width:16%;border-top:1px dashed #aaa;margin:9px auto 0;';});
+  $$('[data-subheading]',article).forEach(el=>{el.style.border='0';el.style.paddingLeft='0';el.style.paddingBottom='0';el.style.background='none';if(o.sub==='red'||o.sub==='gray'){el.style.borderLeft='3px solid '+(o.sub==='red'?'#e00030':'#aaa');el.style.paddingLeft='12px'}else if(o.sub==='dash'){el.style.borderBottom='2px solid #e00030';el.style.display='table'}else if(o.sub==='dot'){el.style.borderLeft='8px solid #e00030';el.style.paddingLeft='10px'}else{el.style.borderBottom='2px solid #f7d6dd';el.style.display='table'}});
+  $$('[data-underline]',article).forEach(el=>el.style.textDecorationColor=o.underline==='gray'?'#aaa':'#c36c7e');
+  const colors={yellow:'#fff8db',pink:'#fff1f4',blue:'#eef6ff',mint:'#eaf8f1'};
+  $$('[data-highlight]',article).forEach(el=>el.style.background=colors[o.highlight]);
+  $$('[data-list-row]',article).forEach(el=>{el.style.border=o.list==='cards'?'1px solid #e5e5e5':'0';el.style.borderBottom='1px solid #e5e5e5';el.style.borderRadius=o.list==='cards'?'6px':'0';$$('[data-list-marker]',el).forEach((m)=>{const original=m.dataset.listMarker;const n='①②③④⑤⑥⑦⑧⑨⑩'.indexOf(original)+1;m.textContent=o.mark==='bullet'?'●':o.mark==='digit'?(n||original.replace(/[^0-9]/g,'')):original})});
+  $$('[data-reference]',article).forEach(el=>el.style.background=o.ref==='soft'?'#fffaf8':'#fbfbfb');
+  $$('table:not([data-grid]) th',article).forEach(el=>{el.style.background=o.table==='red'?'#e00030':'#fff3f6';el.style.color=o.table==='red'?'#fff':'#181818'});
+}
+options.forEach(id=>$('#'+id).addEventListener('change',apply));
+function imageLabel(img,i){const alt=(img.getAttribute('alt')||'').trim();return '图 '+(i+1)+' · '+(img.dataset.kind==='meme'?'表情包':'图片')+(alt&&alt.length<=12?' · '+alt:'')+' · '+img.dataset.originalSize}
+let pinnedImage=null;
+function showImage(img,scroll=false){
+  $$('.preview-target',article).forEach(el=>{el.classList.remove('preview-target');delete el.dataset.previewNumber});
+  $$('.is-current',$('#image-controls')).forEach(el=>el.classList.remove('is-current'));
+  if(!img)return;
+  const wrap=img.closest('[data-image-wrap]');wrap.classList.add('preview-target');wrap.dataset.previewNumber=img.dataset.image;
+  const control=$('[data-control-image="'+img.dataset.image+'"]',$('#image-controls'));if(control)control.classList.add('is-current');
+  if(scroll)wrap.scrollIntoView({behavior:'smooth',block:'center'});
+}
+$$('img[data-image]',article).forEach((img,i)=>{
+  const wrap=img.closest('[data-image-wrap]'),inGrid=!!img.closest('[data-grid]'),block=document.createElement('div');
+  block.className='image-control';block.dataset.controlImage=img.dataset.image;
+  const header=document.createElement('div');header.className='image-control-head';
+  const thumb=document.createElement('img');thumb.className='image-control-thumb';thumb.src=img.src;thumb.alt='';thumb.loading='lazy';header.append(thumb);
+  const label=document.createElement('strong');label.textContent=imageLabel(img,i);header.append(label);
+  const locate=document.createElement('button');locate.type='button';locate.className='locate-button';locate.textContent='定位';locate.addEventListener('click',()=>{pinnedImage=img;showImage(img,true)});header.append(locate);block.append(header);
+  block.addEventListener('mouseenter',()=>showImage(img));
+  block.addEventListener('mouseleave',()=>showImage(pinnedImage));
+  block.addEventListener('focusin',()=>showImage(img));
+  const size=document.createElement('select');['28','36','42','50','65','78','90','100'].forEach(v=>size.add(new Option('宽度 '+v+'%',v)));
+  const defaultWidth=img.dataset.defaultWidth||'78%',defaultValue=defaultWidth.replace('%','');
+  if(!inGrid&&![...size.options].some(o=>o.value===defaultValue))size.add(new Option('飞书原稿约 '+defaultWidth,defaultValue),1);
+  size.value=inGrid?'100':defaultValue;
+  size.addEventListener('change',()=>{const width=size.value+'%';if(inGrid){img.style.width=width}else{wrap.style.width=width}});block.append(size);
+  const frame=document.createElement('select');frame.add(new Option('无边框','off'));frame.add(new Option('浅粉边框','on'));frame.value=wrap.dataset.frame;
+  frame.addEventListener('change',()=>{const on=frame.value==='on';wrap.dataset.frame=frame.value;wrap.style.border=on?'2px solid #f7d6dd':'0';wrap.style.borderRadius=on?'10px':'0';wrap.style.padding=on?'10px':'0'});block.append(frame);
+  img.addEventListener('click',event=>{if(img.closest('a'))event.preventDefault();pinnedImage=img;block.closest('details').open=true;showImage(img);block.scrollIntoView({behavior:'smooth',block:'nearest'})});
+  $('#image-controls').append(block);
+});
+$$('[data-grid]',article).forEach((grid,i)=>{const cells=$$('[data-grid-column]',grid),block=document.createElement('label');block.textContent='并排图片 '+(i+1);const select=document.createElement('select');select.add(new Option('按飞书原稿并排','side'));if(cells.length===3)select.add(new Option('前两张并排＋第三张居中','twoone'));select.add(new Option('纵向排列','stack'));select.value=grid.dataset.layout;select.addEventListener('change',()=>{const mode=select.value;cells.forEach((cell,j)=>{cell.style.display=mode==='stack'?'block':'inline-block';cell.style.width=mode==='stack'?'82%':mode==='twoone'?(j===2?'70%':'50%'):cell.dataset.sourceRatio;cell.style.margin=mode==='stack'?'0 auto 10px':'0';cell.style.verticalAlign='top'});grid.dataset.layout=mode});block.append(select);$('#grid-controls').append(block)});
+apply();
+$('#copy').addEventListener('click',()=>{let copied=false;function write(e){if(!e.clipboardData)return;const clean=article.cloneNode(true);$$('.preview-target',clean).forEach(el=>{el.classList.remove('preview-target');delete el.dataset.previewNumber});e.clipboardData.setData('text/html',clean.outerHTML);e.clipboardData.setData('text/plain',article.innerText);e.preventDefault();copied=true}document.addEventListener('copy',write,{once:true});try{document.execCommand('copy')}finally{document.removeEventListener('copy',write)}status.textContent=copied?'已复制富文本；图片是否留在公众号草稿，必须保存后复核。':'复制失败，请用 Chrome 或 Edge 重试。'});'''
+    return f'''<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>{escape(title)}</title><style>
+body{{margin:0;background:#f2f2f2;color:#222;font-family:Arial,"Microsoft YaHei",sans-serif}}main{{max-width:1100px;margin:20px auto;display:grid;grid-template-columns:260px minmax(0,1fr);gap:20px;padding:0 14px}}aside{{align-self:start;position:sticky;top:16px;max-height:calc(100vh - 32px);overflow:auto;background:#fff;padding:18px;border:1px solid #e9e9e9;box-sizing:border-box}}aside h2{{font-size:15px;margin:20px 0 13px}}aside label,.image-control{{display:block;font-size:12px;font-weight:700;margin:0 0 13px}}aside select{{display:block;width:100%;margin:5px 0 0;padding:7px;border:1px solid #ddd;background:#fff;color:#333}}aside details{{border-top:1px solid #eee;padding-top:12px;margin-top:14px}}aside summary{{cursor:pointer;font-size:13px;font-weight:700}}.image-control{{border-top:1px solid #eee;padding:11px 7px 5px;margin:0 -7px;border-radius:6px}}.image-control.is-current{{background:#fff2f5;box-shadow:inset 3px 0 #e00030}}.image-control-head{{display:flex;align-items:center;gap:8px}}.image-control-thumb{{width:46px;height:46px;flex:none;object-fit:cover;border:1px solid #ddd;border-radius:4px}}.image-control strong{{display:block;line-height:1.4;font-size:12px;flex:1;min-width:0}}button{{width:100%;border:0;background:#e00030;color:#fff;padding:12px;font-size:15px;font-weight:700;cursor:pointer}}button.locate-button{{width:auto;flex:none;padding:6px 7px;font-size:11px;background:#fff;color:#c22139;border:1px solid #e7a6b1;border-radius:4px}}small{{display:block;color:#666;line-height:1.5;margin-top:10px}}#article{{background:#fff;min-width:0}}#article .preview-target{{outline:3px solid #e00030;outline-offset:4px;position:relative}}#article .preview-target::after{{content:'图 ' attr(data-preview-number);position:absolute;left:5px;top:5px;background:#e00030;color:#fff;font-size:12px;line-height:1.4;padding:2px 5px;border-radius:3px;z-index:1}}@media(max-width:700px){{main{{display:block;margin:10px auto;padding:0 10px}}aside{{position:static;max-height:none;margin-bottom:12px}}}}</style></head><body><main><aside>{controls}</aside><div id="article">{fragment}</div></main><script>{script}</script></body></html>'''
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("input", type=Path)
+    parser.add_argument("output", type=Path)
+    parser.add_argument("--config", required=True, type=Path)
+    parser.add_argument("--converter", type=Path, default=Path.home() / ".agents/skills/bggg-creator-md2html/scripts/convert.js")
+    args = parser.parse_args()
+    config = json.loads(args.config.read_text(encoding="utf-8"))
+    if config.get("footer_image") and not Path(config["footer_image"]).is_absolute():
+        config["footer_image"] = str(args.config.resolve().parent / config["footer_image"])
+    markdown, questions = question_blocks(args.input.read_text(encoding="utf-8"))
+    meta_path = args.input.with_name(f"{args.input.stem}-image-meta.json")
+    image_meta = json.loads(meta_path.read_text(encoding="utf-8")) if meta_path.is_file() else []
+    overrides_path = args.input.with_name(f"{args.input.stem}-image-overrides.json")
+    if overrides_path.is_file():
+        for number, overrides in json.loads(overrides_path.read_text(encoding="utf-8")).items():
+            index = int(number) - 1
+            if index < 0:
+                raise ValueError(f"Invalid image override index: {number}")
+            while len(image_meta) <= index:
+                image_meta.append({})
+            image_meta[index].update(overrides)
+    markdown = absolute_image_paths(markdown, args.input.resolve().parent)
+    markdown, grids = extract_grids(markdown)
+    markdown = promote_numbered_sections(markdown)
+    markdown, list_markers = protect_list_markers(markdown)
+    with tempfile.TemporaryDirectory() as temp:
+        staged = Path(temp) / args.input.name
+        staged.write_text(markdown, encoding="utf-8")
+        base = Path(temp) / "base.html"
+        result = subprocess.run(["node", str(args.converter), str(staged), "-o", str(base), "--plain-lists"], capture_output=True, text=True, encoding="utf-8", errors="replace")
+        if result.returncode:
+            raise RuntimeError(result.stderr or result.stdout)
+        soup = BeautifulSoup(base.read_text(encoding="utf-8"), "html.parser")
+        root = soup.body.find("section")
+        if root is None:
+            raise RuntimeError("bggg converter did not return an article section")
+        transform(soup, root, config, questions, grids, image_meta, list_markers)
+        args.output.parent.mkdir(parents=True, exist_ok=True)
+        args.output.write_text(shell(str(root), soup.title.get_text(strip=True)), encoding="utf-8")
+        print(json.dumps({"output": str(args.output), "images": len(root.find_all("img")), "paragraphs": len(root.find_all("p"))}, ensure_ascii=False))
+
+
+if __name__ == "__main__":
+    main()
