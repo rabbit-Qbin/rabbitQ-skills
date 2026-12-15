@@ -231,6 +231,9 @@ def make_list_row(soup, marker_text, body_parts, accent):
             part = str(part).lstrip("\u00a0 ")
         if part:
             body.append(part)
+    bold = body.find(["b", "strong"]) or body.find("span", style=lambda value: value and re.search(r"font-weight:\s*(?:700|bold)", value))
+    if bold and bold.get_text(strip=True) == body.get_text(strip=True):
+        body["data-list-heading"] = ""
     row.extend([mark, body])
     return row
 
@@ -437,7 +440,7 @@ const options=['heading','sub','underline','highlight','list','mark','ref','tabl
 function apply(){
   const o=Object.fromEntries(options.map(id=>[id,$('#'+id).value]));
   $$('[data-heading]',article).forEach(el=>{const split=o.heading==='split';el.style.padding=split?'20px 0 24px':'0';$('[data-motif]',el).style.display=split?'block':'none';$('[data-heading-line]',el).style.cssText=split?'width:18%;border-top:2px solid #e9a5b4;margin:10px 0 0 auto;':'width:16%;border-top:1px dashed #aaa;margin:9px auto 0;';});
-  $$('[data-subheading]',article).forEach(el=>{el.style.border='0';el.style.paddingLeft='0';el.style.paddingBottom='0';el.style.background='none';if(o.sub==='red'||o.sub==='gray'){el.style.borderLeft='3px solid '+(o.sub==='red'?'#e00030':'#aaa');el.style.paddingLeft='12px'}else if(o.sub==='dash'){el.style.borderBottom='2px solid #e00030';el.style.display='table'}else if(o.sub==='dot'){el.style.borderLeft='8px solid #e00030';el.style.paddingLeft='10px'}else{el.style.borderBottom='2px solid #f7d6dd';el.style.display='table'}});
+  $$('[data-subheading],[data-list-heading]',article).forEach(el=>{const listHeading=el.hasAttribute('data-list-heading');el.style.border='0';el.style.display=listHeading?'inline-block':'block';el.style.paddingLeft='0';el.style.paddingBottom='0';el.style.background='none';if(o.sub==='red'||o.sub==='gray'){el.style.borderLeft='3px solid '+(o.sub==='red'?'#e00030':'#aaa');el.style.paddingLeft=listHeading?'9px':'12px'}else if(o.sub==='dash'){el.style.borderBottom='2px solid #e00030';if(!listHeading)el.style.display='table'}else if(o.sub==='dot'){el.style.borderLeft='8px solid #e00030';el.style.paddingLeft='10px'}else{el.style.borderBottom='2px solid #f7d6dd';if(!listHeading)el.style.display='table'}});
   $$('[data-underline]',article).forEach(el=>el.style.textDecorationColor=o.underline==='gray'?'#aaa':'#c36c7e');
   const colors={yellow:'#fff8db',pink:'#fff1f4',blue:'#eef6ff',mint:'#eaf8f1'};
   $$('[data-highlight]',article).forEach(el=>el.style.background=colors[o.highlight]);
