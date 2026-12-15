@@ -428,7 +428,7 @@ def shell(fragment, title):
 <label>一级标题<select id="heading"><option value="center">居中浅红编号＋灰虚线</option><option value="split">居中分块＋红色速度斜纹</option></select></label>
 <label>二级标题<select id="sub"><option value="bar">竖块（无序号）</option><option value="circle" selected>序号圆圈</option><option value="pale">浅红 1/2/3</option></select></label>
 <label>虚线下划线<select id="underline"><option value="red">柔和玫红虚线</option><option value="gray">灰色虚线</option></select></label>
-<label>整字高亮<select id="highlight"><option value="yellow">黄色</option><option value="pink">浅粉</option><option value="blue">浅蓝</option><option value="mint">浅绿</option></select></label>
+<label>整字高亮<select id="highlight"><option value="yellow">浅黄</option><option value="pink">浅粉</option><option value="blue">浅蓝</option><option value="mint">浅绿</option></select></label>
 <label>分点排法<select id="list"><option value="cards">白底细边卡片</option><option value="plain">仅细分隔线</option></select></label>
 <label>参考文献<select id="ref"><option value="plain">白灰底边框模块</option><option value="soft">暖白灰底边框模块</option></select></label>
 <label>表格表头<select id="table"><option value="light">浅红底＋黑字</option><option value="red">品牌红底＋白字</option></select></label>
@@ -442,7 +442,7 @@ function apply(){
   $$('[data-subheading]',article).forEach(el=>{el.style.border='0';el.style.borderLeft='3px solid #e00030';el.style.paddingLeft='12px'});
   $$('[data-list-heading]',article).forEach(el=>{const mark=$('[data-list-marker]',el.closest('[data-list-row]'));const original=mark.dataset.listMarker;const n='①②③④⑤⑥⑦⑧⑨⑩⑪⑫⑬⑭⑮⑯⑰⑱⑲⑳'.indexOf(original)+1;el.style.border='0';el.style.paddingLeft='0';el.style.display='inline-block';if(o.sub==='bar'){el.style.borderLeft='8px solid #e00030';el.style.paddingLeft='12px'}mark.style.display=o.sub==='bar'?'none':'inline-block';mark.style.width=o.sub==='pale'?'30px':'22px';mark.style.fontSize=o.sub==='pale'?'26px':'20px';mark.style.fontWeight=o.sub==='pale'?'400':'800';mark.style.color=o.sub==='pale'?'#e9a5b4':'#e00030';mark.style.top=o.sub==='pale'?'0':'-3px';mark.textContent=o.sub==='pale'?String(n||parseInt(original,10)||1):original});
   $$('[data-underline]',article).forEach(el=>el.style.textDecorationColor=o.underline==='gray'?'#aaa':'#c36c7e');
-  const colors={yellow:'#fff27a',pink:'#ffe7ed',blue:'#e7f2ff',mint:'#e4f5eb'};
+  const colors={yellow:'#fff6b8',pink:'#ffe7ed',blue:'#e7f2ff',mint:'#e4f5eb'};
   $$('[data-highlight]',article).forEach(el=>{el.style.background=colors[o.highlight];el.style.padding='3px 0';el.style.borderRadius='2px'});
   $$('[data-list-row]',article).forEach(el=>{el.style.border=o.list==='cards'?'1px solid #e5e5e5':'0';el.style.borderBottom='1px solid #e5e5e5';el.style.borderRadius=o.list==='cards'?'6px':'0'});
   $$('[data-reference]',article).forEach(el=>el.style.background=o.ref==='soft'?'#fffaf8':'#fbfbfb');
@@ -481,7 +481,7 @@ function formatSelection(kind){
   span.style.cssText='';
   if(span.dataset.weight){span.style.fontWeight='700';span.style.color=span.dataset.weight==='red'?'#e00030':'#181818'}
   if(span.dataset.underline==='on'){span.style.textDecorationLine='underline';span.style.textDecorationStyle='dashed';span.style.textDecorationColor=$('#underline').value==='gray'?'#aaa':'#c36c7e';span.style.textDecorationThickness='1px';span.style.textUnderlineOffset='5px'}
-  if(span.dataset.highlight==='on'){span.style.background={yellow:'#fff27a',pink:'#ffe7ed',blue:'#e7f2ff',mint:'#e4f5eb'}[$('#highlight').value];span.style.padding='3px 0';span.style.borderRadius='2px'}
+  if(span.dataset.highlight==='on'){span.style.background={yellow:'#fff6b8',pink:'#ffe7ed',blue:'#e7f2ff',mint:'#e4f5eb'}[$('#highlight').value];span.style.padding='3px 0';span.style.borderRadius='2px'}
   range.selectNodeContents(span);selection.removeAllRanges();selection.addRange(range);
   status.textContent=kind==='clear'?'已清除所选文字样式。':'已切换所选文字样式；复制时会保留当前格式。';
 }
