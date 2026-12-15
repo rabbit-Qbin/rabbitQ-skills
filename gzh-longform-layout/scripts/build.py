@@ -265,7 +265,7 @@ def transform(soup, root, config, questions, grids, image_meta, list_markers):
             style(span, text_decoration_line="underline", text_decoration_style="dashed", text_decoration_color=config["muted_accent"], text_decoration_thickness="1px", text_underline_offset="5px")
         if "box-shadow:inset" in value:
             span["data-highlight"] = ""
-            style(span, box_shadow="none", background=config["highlight"], color="#181818", font_weight="700")
+            style(span, box_shadow="none", background=config["highlight"], padding="3px 0", border_radius="2px", color="#181818", font_weight="700")
 
     for tag in list(root.find_all("section", recursive=False)):
         if tag.parent is not root:
@@ -298,7 +298,7 @@ def transform(soup, root, config, questions, grids, image_meta, list_markers):
             else:
                 tag.replace_with(make_heading(soup, number.get_text(strip=True), title, config))
             continue
-        if "border-left:3px" in tag.get("style", ""):
+        if re.search(r"(?:^|;)\s*border-left\s*:\s*3px\s+solid\b", tag.get("style", "")):
             tag["data-subheading"] = ""
             style(tag, font_size="15px", line_height="1.7", margin="40px 0 16px", border_left=f"3px solid {config['accent']}", color="#181818")
 
@@ -424,31 +424,69 @@ def transform(soup, root, config, questions, grids, image_meta, list_markers):
 
 
 def shell(fragment, title):
-    controls = '''<button id="copy" type="button">一键复制整个正文</button><small id="status">本页图片用于本地预览；公众号后台保存时可能清除内嵌图片，需上传到微信后复核。</small><h2>排版样式</h2>
+    controls = '''<button id="copy" type="button">一键复制整个正文</button><small id="status">本页图片用于本地预览；公众号后台保存时可能清除内嵌图片，需上传到微信后复核。</small><section class="text-tools-panel"><h2>所选文字样式</h2><small>在右侧同一段内选中文字。再次点击当前样式可取消；清除只作用于所选文字。</small><div class="text-tools"><button type="button" data-text-format="underline">虚线下划线</button><button type="button" data-text-format="black">黑色加粗</button><button type="button" data-text-format="red">红色加粗</button><button type="button" data-text-format="highlight">高亮</button><button type="button" data-text-format="clear">清除所选全部样式</button></div></section><h2>排版样式</h2>
 <label>一级标题<select id="heading"><option value="center">居中浅红编号＋灰虚线</option><option value="split">居中分块＋红色速度斜纹</option></select></label>
-<label>二级标题<select id="sub"><option value="red">左侧红竖线</option><option value="gray">左侧灰竖线</option><option value="dash">左侧红短横</option><option value="dot">左侧红方点</option><option value="underline">黑字＋淡红底线</option></select></label>
+<label>二级标题<select id="sub"><option value="bar">竖块（无序号）</option><option value="circle" selected>序号圆圈</option><option value="pale">浅红 01/02</option></select></label>
 <label>虚线下划线<select id="underline"><option value="red">柔和玫红虚线</option><option value="gray">灰色虚线</option></select></label>
-<label>整字高亮<select id="highlight"><option value="yellow">极淡黄</option><option value="pink">极淡粉</option><option value="blue">极淡蓝</option><option value="mint">极淡绿</option></select></label>
+<label>整字高亮<select id="highlight"><option value="yellow">暖黄</option><option value="pink">浅粉</option><option value="blue">浅蓝</option><option value="mint">浅绿</option></select></label>
 <label>分点排法<select id="list"><option value="cards">白底细边卡片</option><option value="plain">仅细分隔线</option></select></label>
-<label>分点符号<select id="mark"><option value="source">按飞书原稿</option><option value="digit">数字 1 2 3</option><option value="bullet">圆点 ●</option></select></label>
 <label>参考文献<select id="ref"><option value="plain">白灰底边框模块</option><option value="soft">暖白灰底边框模块</option></select></label>
 <label>表格表头<select id="table"><option value="light">浅红底＋黑字</option><option value="red">品牌红底＋白字</option></select></label>
 <details><summary>逐张调整图片大小与边框</summary><div id="image-controls"></div></details><details><summary>并排图片布局</summary><div id="grid-controls"></div></details>'''
     script = r'''const article=document.querySelector('#article > section'),status=document.querySelector('#status');
 const $=(s,r=document)=>r.querySelector(s), $$=(s,r=document)=>[...r.querySelectorAll(s)];
-const options=['heading','sub','underline','highlight','list','mark','ref','table'];
+const options=['heading','sub','underline','highlight','list','ref','table'];
 function apply(){
   const o=Object.fromEntries(options.map(id=>[id,$('#'+id).value]));
   $$('[data-heading]',article).forEach(el=>{const split=o.heading==='split';el.style.padding=split?'20px 0 24px':'0';$('[data-motif]',el).style.display=split?'block':'none';$('[data-heading-line]',el).style.cssText=split?'width:18%;border-top:2px solid #e9a5b4;margin:10px 0 0 auto;':'width:16%;border-top:1px dashed #aaa;margin:9px auto 0;';});
-  $$('[data-subheading],[data-list-heading]',article).forEach(el=>{const listHeading=el.hasAttribute('data-list-heading');el.style.border='0';el.style.display=listHeading?'inline-block':'block';el.style.paddingLeft='0';el.style.paddingBottom='0';el.style.background='none';if(o.sub==='red'||o.sub==='gray'){el.style.borderLeft='3px solid '+(o.sub==='red'?'#e00030':'#aaa');el.style.paddingLeft=listHeading?'9px':'12px'}else if(o.sub==='dash'){el.style.borderBottom='2px solid #e00030';if(!listHeading)el.style.display='table'}else if(o.sub==='dot'){el.style.borderLeft='8px solid #e00030';el.style.paddingLeft='10px'}else{el.style.borderBottom='2px solid #f7d6dd';if(!listHeading)el.style.display='table'}});
+  $$('[data-subheading]',article).forEach(el=>{el.style.border='0';el.style.borderLeft='3px solid #e00030';el.style.paddingLeft='12px'});
+  $$('[data-list-heading]',article).forEach(el=>{const mark=$('[data-list-marker]',el.closest('[data-list-row]'));const original=mark.dataset.listMarker;const n='①②③④⑤⑥⑦⑧⑨⑩⑪⑫⑬⑭⑮⑯⑰⑱⑲⑳'.indexOf(original)+1;el.style.border='0';el.style.paddingLeft='0';el.style.display='inline-block';if(o.sub==='bar'){el.style.borderLeft='8px solid #e00030';el.style.paddingLeft='12px'}mark.style.display=o.sub==='bar'?'none':'inline-block';mark.style.width=o.sub==='pale'?'46px':'22px';mark.style.fontSize=o.sub==='pale'?'28px':'20px';mark.style.color=o.sub==='pale'?'#e9a5b4':'#e00030';mark.style.top=o.sub==='pale'?'0':'-3px';mark.textContent=o.sub==='pale'?String(n||parseInt(original,10)||1).padStart(2,'0'):original});
   $$('[data-underline]',article).forEach(el=>el.style.textDecorationColor=o.underline==='gray'?'#aaa':'#c36c7e');
-  const colors={yellow:'#fff8db',pink:'#fff1f4',blue:'#eef6ff',mint:'#eaf8f1'};
-  $$('[data-highlight]',article).forEach(el=>el.style.background=colors[o.highlight]);
-  $$('[data-list-row]',article).forEach(el=>{el.style.border=o.list==='cards'?'1px solid #e5e5e5':'0';el.style.borderBottom='1px solid #e5e5e5';el.style.borderRadius=o.list==='cards'?'6px':'0';$$('[data-list-marker]',el).forEach((m)=>{const original=m.dataset.listMarker;const n='①②③④⑤⑥⑦⑧⑨⑩'.indexOf(original)+1;m.textContent=o.mark==='bullet'?'●':o.mark==='digit'?(n||original.replace(/[^0-9]/g,'')):original})});
+  const colors={yellow:'#ffe9a3',pink:'#ffd2de',blue:'#d2e5ff',mint:'#c8edda'};
+  $$('[data-highlight]',article).forEach(el=>{el.style.background=colors[o.highlight];el.style.padding='3px 0';el.style.borderRadius='2px'});
+  $$('[data-list-row]',article).forEach(el=>{el.style.border=o.list==='cards'?'1px solid #e5e5e5':'0';el.style.borderBottom='1px solid #e5e5e5';el.style.borderRadius=o.list==='cards'?'6px':'0'});
   $$('[data-reference]',article).forEach(el=>el.style.background=o.ref==='soft'?'#fffaf8':'#fbfbfb');
   $$('table:not([data-grid]) th',article).forEach(el=>{el.style.background=o.table==='red'?'#e00030':'#fff3f6';el.style.color=o.table==='red'?'#fff':'#181818'});
 }
 options.forEach(id=>$('#'+id).addEventListener('change',apply));
+function formatSelection(kind){
+  const selection=window.getSelection();
+  if(!selection.rangeCount||selection.isCollapsed){status.textContent='请先选中右侧正文中的文字。';return}
+  const range=selection.getRangeAt(0),start=range.startContainer.nodeType===1?range.startContainer:range.startContainer.parentElement,end=range.endContainer.nodeType===1?range.endContainer:range.endContainer.parentElement;
+  const startBlock=start.closest('p,section'),endBlock=end.closest('p,section');
+  if(!article.contains(start)||!article.contains(end)||startBlock!==endBlock||range.cloneContents().querySelector('img,a,section,p,sup')){status.textContent='一次只能设置同一段内的纯文字。';return}
+  const parent=start.closest('[data-manual-text]');
+  const source=start.closest('span');
+  const reuse=parent&&parent===end.closest('[data-manual-text]')&&range.toString()===parent.textContent;
+  const reuseSource=!reuse&&source&&source===end.closest('span')&&range.toString()===source.textContent;
+  if(source&&source===end.closest('span')&&!reuse&&!reuseSource&&(source.hasAttribute('data-manual-text')||source.hasAttribute('data-underline')||source.hasAttribute('data-highlight'))){status.textContent='请选中完整的已格式化文字后再切换样式。';return}
+  let span;
+  if(reuse){span=parent}else if(reuseSource){
+    span=source;span.dataset.manualText='';
+    if(span.style.fontWeight==='bold'||parseInt(span.style.fontWeight,10)>=600)span.dataset.weight=/224,\s*0,\s*48|#e00030/i.test(span.style.color)?'red':'black';
+    if(span.style.textDecoration.includes('underline'))span.dataset.underline='on';
+    if(span.style.background&&!/transparent/i.test(span.style.background))span.dataset.highlight='on';
+  }else{span=document.createElement('span');span.dataset.manualText='';span.append(range.extractContents());range.insertNode(span)}
+  if(kind==='clear'){
+    span.replaceChildren(document.createTextNode(span.textContent));
+    delete span.dataset.weight;delete span.dataset.underline;delete span.dataset.highlight;
+  }else if(kind==='underline'){
+    if(span.dataset.underline==='on')delete span.dataset.underline;else span.dataset.underline='on';
+  }else if(kind==='highlight'){
+    if(span.dataset.highlight==='on')delete span.dataset.highlight;else span.dataset.highlight='on';
+  }else{
+    if(span.dataset.weight===kind)delete span.dataset.weight;else span.dataset.weight=kind;
+    span.querySelectorAll('span').forEach(child=>{child.style.color='';child.style.fontWeight=''});
+  }
+  span.style.cssText='';
+  if(span.dataset.weight){span.style.fontWeight='700';span.style.color=span.dataset.weight==='red'?'#e00030':'#181818'}
+  if(span.dataset.underline==='on'){span.style.textDecorationLine='underline';span.style.textDecorationStyle='dashed';span.style.textDecorationColor=$('#underline').value==='gray'?'#aaa':'#c36c7e';span.style.textDecorationThickness='1px';span.style.textUnderlineOffset='5px'}
+  if(span.dataset.highlight==='on'){span.style.background={yellow:'#ffe9a3',pink:'#ffd2de',blue:'#d2e5ff',mint:'#c8edda'}[$('#highlight').value];span.style.padding='3px 0';span.style.borderRadius='2px'}
+  range.selectNodeContents(span);selection.removeAllRanges();selection.addRange(range);
+  status.textContent=kind==='clear'?'已清除所选文字样式。':'已切换所选文字样式；复制时会保留当前格式。';
+}
+$$('[data-text-format]').forEach(button=>button.addEventListener('mousedown',event=>event.preventDefault()));
+$$('[data-text-format]').forEach(button=>button.addEventListener('click',()=>formatSelection(button.dataset.textFormat)));
 function imageLabel(img,i){const alt=(img.getAttribute('alt')||'').trim();return '图 '+(i+1)+' · '+(img.dataset.kind==='meme'?'表情包':'图片')+(alt&&alt.length<=12?' · '+alt:'')+' · '+img.dataset.originalSize}
 let pinnedImage=null;
 function showImage(img,scroll=false){
@@ -483,7 +521,7 @@ $$('[data-grid]',article).forEach((grid,i)=>{const cells=$$('[data-grid-column]'
 apply();
 $('#copy').addEventListener('click',()=>{let copied=false;function write(e){if(!e.clipboardData)return;const clean=article.cloneNode(true);$$('.preview-target',clean).forEach(el=>{el.classList.remove('preview-target');delete el.dataset.previewNumber});e.clipboardData.setData('text/html',clean.outerHTML);e.clipboardData.setData('text/plain',article.innerText);e.preventDefault();copied=true}document.addEventListener('copy',write,{once:true});try{document.execCommand('copy')}finally{document.removeEventListener('copy',write)}status.textContent=copied?'已复制富文本；图片是否留在公众号草稿，必须保存后复核。':'复制失败，请用 Chrome 或 Edge 重试。'});'''
     return f'''<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>{escape(title)}</title><style>
-body{{margin:0;background:#f2f2f2;color:#222;font-family:Arial,"Microsoft YaHei",sans-serif}}main{{max-width:1100px;margin:20px auto;display:grid;grid-template-columns:260px minmax(0,1fr);gap:20px;padding:0 14px}}aside{{align-self:start;position:sticky;top:16px;max-height:calc(100vh - 32px);overflow:auto;background:#fff;padding:18px;border:1px solid #e9e9e9;box-sizing:border-box}}aside h2{{font-size:15px;margin:20px 0 13px}}aside label,.image-control{{display:block;font-size:12px;font-weight:700;margin:0 0 13px}}aside select{{display:block;width:100%;margin:5px 0 0;padding:7px;border:1px solid #ddd;background:#fff;color:#333}}aside details{{border-top:1px solid #eee;padding-top:12px;margin-top:14px}}aside summary{{cursor:pointer;font-size:13px;font-weight:700}}.image-control{{border-top:1px solid #eee;padding:11px 7px 5px;margin:0 -7px;border-radius:6px}}.image-control.is-current{{background:#fff2f5;box-shadow:inset 3px 0 #e00030}}.image-control-head{{display:flex;align-items:center;gap:8px}}.image-control-thumb{{width:46px;height:46px;flex:none;object-fit:cover;border:1px solid #ddd;border-radius:4px}}.image-control strong{{display:block;line-height:1.4;font-size:12px;flex:1;min-width:0}}button{{width:100%;border:0;background:#e00030;color:#fff;padding:12px;font-size:15px;font-weight:700;cursor:pointer}}button.locate-button{{width:auto;flex:none;padding:6px 7px;font-size:11px;background:#fff;color:#c22139;border:1px solid #e7a6b1;border-radius:4px}}small{{display:block;color:#666;line-height:1.5;margin-top:10px}}#article{{background:#fff;min-width:0}}#article .preview-target{{outline:3px solid #e00030;outline-offset:4px;position:relative}}#article .preview-target::after{{content:'图 ' attr(data-preview-number);position:absolute;left:5px;top:5px;background:#e00030;color:#fff;font-size:12px;line-height:1.4;padding:2px 5px;border-radius:3px;z-index:1}}@media(max-width:700px){{main{{display:block;margin:10px auto;padding:0 10px}}aside{{position:static;max-height:none;margin-bottom:12px}}}}</style></head><body><main><aside>{controls}</aside><div id="article">{fragment}</div></main><script>{script}</script></body></html>'''
+body{{margin:0;background:#f2f2f2;color:#222;font-family:Arial,"Microsoft YaHei",sans-serif}}main{{max-width:1100px;margin:20px auto;display:grid;grid-template-columns:260px minmax(0,1fr);gap:20px;padding:0 14px}}aside{{align-self:start;position:sticky;top:16px;max-height:calc(100vh - 32px);overflow:auto;background:#fff;padding:18px;border:1px solid #e9e9e9;box-sizing:border-box}}aside h2{{font-size:15px;margin:20px 0 13px}}aside label,.image-control{{display:block;font-size:12px;font-weight:700;margin:0 0 13px}}aside select{{display:block;width:100%;margin:5px 0 0;padding:7px;border:1px solid #ddd;background:#fff;color:#333}}aside details{{border-top:1px solid #eee;padding-top:12px;margin-top:14px}}aside summary{{cursor:pointer;font-size:13px;font-weight:700}}aside .text-tools{{display:grid;grid-template-columns:1fr 1fr;gap:6px}}aside .text-tools button{{padding:7px 4px;font-size:12px}}.image-control{{border-top:1px solid #eee;padding:11px 7px 5px;margin:0 -7px;border-radius:6px}}.image-control.is-current{{background:#fff2f5;box-shadow:inset 3px 0 #e00030}}.image-control-head{{display:flex;align-items:center;gap:8px}}.image-control-thumb{{width:46px;height:46px;flex:none;object-fit:cover;border:1px solid #ddd;border-radius:4px}}.image-control strong{{display:block;line-height:1.4;font-size:12px;flex:1;min-width:0}}button{{width:100%;border:0;background:#e00030;color:#fff;padding:12px;font-size:15px;font-weight:700;cursor:pointer}}button.locate-button{{width:auto;flex:none;padding:6px 7px;font-size:11px;background:#fff;color:#c22139;border:1px solid #e7a6b1;border-radius:4px}}small{{display:block;color:#666;line-height:1.5;margin-top:10px}}#article{{background:#fff;min-width:0}}#article .preview-target{{outline:3px solid #e00030;outline-offset:4px;position:relative}}#article .preview-target::after{{content:'图 ' attr(data-preview-number);position:absolute;left:5px;top:5px;background:#e00030;color:#fff;font-size:12px;line-height:1.4;padding:2px 5px;border-radius:3px;z-index:1}}@media(max-width:700px){{main{{display:block;margin:10px auto;padding:0 10px}}aside{{position:static;max-height:none;margin-bottom:12px}}}}</style></head><body><main><aside>{controls}</aside><div id="article">{fragment}</div></main><script>{script}</script></body></html>'''
 
 
 def main():
