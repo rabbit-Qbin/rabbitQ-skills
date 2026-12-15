@@ -137,6 +137,10 @@ def make_grid(soup, columns, index, config):
 def promote_numbered_sections(markdown):
     lines = []
     for line in markdown.splitlines():
+        reference_title = re.sub(r"^#{1,6}\s*", "", line.strip()).strip("* ")
+        if reference_title in ("参考资料", "参考文献"):
+            lines.append(f"## {reference_title}")
+            continue
         match = re.match(r"^(#{3,6})\s+(.+?)\s*$", line)
         if match:
             level, text = match.groups()
