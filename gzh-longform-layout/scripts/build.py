@@ -426,9 +426,9 @@ def transform(soup, root, config, questions, grids, image_meta, list_markers):
 def shell(fragment, title):
     controls = '''<button id="copy" type="button">一键复制整个正文</button><small id="status">本页图片用于本地预览；公众号后台保存时可能清除内嵌图片，需上传到微信后复核。</small><section class="text-tools-panel"><h2>所选文字样式</h2><small>在右侧同一段内选中文字。再次点击当前样式可取消；清除只作用于所选文字。</small><div class="text-tools"><button type="button" data-text-format="underline">虚线下划线</button><button type="button" data-text-format="black">黑色加粗</button><button type="button" data-text-format="red">红色加粗</button><button type="button" data-text-format="highlight">高亮</button><button type="button" data-text-format="clear">清除所选全部样式</button></div></section><h2>排版样式</h2>
 <label>一级标题<select id="heading"><option value="center">居中浅红编号＋灰虚线</option><option value="split">居中分块＋红色速度斜纹</option></select></label>
-<label>二级标题<select id="sub"><option value="bar">竖块（无序号）</option><option value="circle" selected>序号圆圈</option><option value="pale">浅红 01/02</option></select></label>
+<label>二级标题<select id="sub"><option value="bar">竖块（无序号）</option><option value="circle" selected>序号圆圈</option><option value="pale">浅红 1/2/3</option></select></label>
 <label>虚线下划线<select id="underline"><option value="red">柔和玫红虚线</option><option value="gray">灰色虚线</option></select></label>
-<label>整字高亮<select id="highlight"><option value="yellow">暖黄</option><option value="pink">浅粉</option><option value="blue">浅蓝</option><option value="mint">浅绿</option></select></label>
+<label>整字高亮<select id="highlight"><option value="yellow">黄色</option><option value="pink">浅粉</option><option value="blue">浅蓝</option><option value="mint">浅绿</option></select></label>
 <label>分点排法<select id="list"><option value="cards">白底细边卡片</option><option value="plain">仅细分隔线</option></select></label>
 <label>参考文献<select id="ref"><option value="plain">白灰底边框模块</option><option value="soft">暖白灰底边框模块</option></select></label>
 <label>表格表头<select id="table"><option value="light">浅红底＋黑字</option><option value="red">品牌红底＋白字</option></select></label>
@@ -440,9 +440,9 @@ function apply(){
   const o=Object.fromEntries(options.map(id=>[id,$('#'+id).value]));
   $$('[data-heading]',article).forEach(el=>{const split=o.heading==='split';el.style.padding=split?'20px 0 24px':'0';$('[data-motif]',el).style.display=split?'block':'none';$('[data-heading-line]',el).style.cssText=split?'width:18%;border-top:2px solid #e9a5b4;margin:10px 0 0 auto;':'width:16%;border-top:1px dashed #aaa;margin:9px auto 0;';});
   $$('[data-subheading]',article).forEach(el=>{el.style.border='0';el.style.borderLeft='3px solid #e00030';el.style.paddingLeft='12px'});
-  $$('[data-list-heading]',article).forEach(el=>{const mark=$('[data-list-marker]',el.closest('[data-list-row]'));const original=mark.dataset.listMarker;const n='①②③④⑤⑥⑦⑧⑨⑩⑪⑫⑬⑭⑮⑯⑰⑱⑲⑳'.indexOf(original)+1;el.style.border='0';el.style.paddingLeft='0';el.style.display='inline-block';if(o.sub==='bar'){el.style.borderLeft='8px solid #e00030';el.style.paddingLeft='12px'}mark.style.display=o.sub==='bar'?'none':'inline-block';mark.style.width=o.sub==='pale'?'46px':'22px';mark.style.fontSize=o.sub==='pale'?'28px':'20px';mark.style.color=o.sub==='pale'?'#e9a5b4':'#e00030';mark.style.top=o.sub==='pale'?'0':'-3px';mark.textContent=o.sub==='pale'?String(n||parseInt(original,10)||1).padStart(2,'0'):original});
+  $$('[data-list-heading]',article).forEach(el=>{const mark=$('[data-list-marker]',el.closest('[data-list-row]'));const original=mark.dataset.listMarker;const n='①②③④⑤⑥⑦⑧⑨⑩⑪⑫⑬⑭⑮⑯⑰⑱⑲⑳'.indexOf(original)+1;el.style.border='0';el.style.paddingLeft='0';el.style.display='inline-block';if(o.sub==='bar'){el.style.borderLeft='8px solid #e00030';el.style.paddingLeft='12px'}mark.style.display=o.sub==='bar'?'none':'inline-block';mark.style.width=o.sub==='pale'?'30px':'22px';mark.style.fontSize=o.sub==='pale'?'26px':'20px';mark.style.fontWeight=o.sub==='pale'?'400':'800';mark.style.color=o.sub==='pale'?'#e9a5b4':'#e00030';mark.style.top=o.sub==='pale'?'0':'-3px';mark.textContent=o.sub==='pale'?String(n||parseInt(original,10)||1):original});
   $$('[data-underline]',article).forEach(el=>el.style.textDecorationColor=o.underline==='gray'?'#aaa':'#c36c7e');
-  const colors={yellow:'#ffe9a3',pink:'#ffd2de',blue:'#d2e5ff',mint:'#c8edda'};
+  const colors={yellow:'#fff27a',pink:'#ffe7ed',blue:'#e7f2ff',mint:'#e4f5eb'};
   $$('[data-highlight]',article).forEach(el=>{el.style.background=colors[o.highlight];el.style.padding='3px 0';el.style.borderRadius='2px'});
   $$('[data-list-row]',article).forEach(el=>{el.style.border=o.list==='cards'?'1px solid #e5e5e5':'0';el.style.borderBottom='1px solid #e5e5e5';el.style.borderRadius=o.list==='cards'?'6px':'0'});
   $$('[data-reference]',article).forEach(el=>el.style.background=o.ref==='soft'?'#fffaf8':'#fbfbfb');
@@ -481,7 +481,7 @@ function formatSelection(kind){
   span.style.cssText='';
   if(span.dataset.weight){span.style.fontWeight='700';span.style.color=span.dataset.weight==='red'?'#e00030':'#181818'}
   if(span.dataset.underline==='on'){span.style.textDecorationLine='underline';span.style.textDecorationStyle='dashed';span.style.textDecorationColor=$('#underline').value==='gray'?'#aaa':'#c36c7e';span.style.textDecorationThickness='1px';span.style.textUnderlineOffset='5px'}
-  if(span.dataset.highlight==='on'){span.style.background={yellow:'#ffe9a3',pink:'#ffd2de',blue:'#d2e5ff',mint:'#c8edda'}[$('#highlight').value];span.style.padding='3px 0';span.style.borderRadius='2px'}
+  if(span.dataset.highlight==='on'){span.style.background={yellow:'#fff27a',pink:'#ffe7ed',blue:'#e7f2ff',mint:'#e4f5eb'}[$('#highlight').value];span.style.padding='3px 0';span.style.borderRadius='2px'}
   range.selectNodeContents(span);selection.removeAllRanges();selection.addRange(range);
   status.textContent=kind==='clear'?'已清除所选文字样式。':'已切换所选文字样式；复制时会保留当前格式。';
 }
