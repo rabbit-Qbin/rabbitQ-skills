@@ -153,6 +153,28 @@ def promote_numbered_sections(markdown):
     return "\n".join(lines) + "\n"
 
 
+def normalize_reference_citations(markdown):
+    return re.sub(r"\$\{\}\^\{((?:\[\d{1,3}\])+)\}\$", r"\1", markdown)
+
+
+def format_inline_citations(soup, root):
+    citation = re.compile(r"(?:\[\d{1,3}\])+")
+    for node in list(root.find_all(string=True)):
+        if node.parent.find_parent(attrs={"data-reference": True}):
+            continue
+        parts = re.split(f"({citation.pattern})", str(node))
+        if len(parts) == 1:
+            continue
+        for part in parts:
+            if citation.fullmatch(part):
+                marker = soup.new_tag("sup", style="font-size:10px;vertical-align:super;line-height:0;color:#666;white-space:nowrap;")
+                marker.string = part
+                node.insert_before(marker)
+            elif part:
+                node.insert_before(NavigableString(part))
+        node.extract()
+
+
 def make_heading(soup, number, text, config):
     accent = config["accent"]
     pale = config["pale"]
@@ -380,6 +402,8 @@ def transform(soup, root, config, questions, grids, image_meta, list_markers):
             link = soup.new_tag("a", href=meta["href"], style="display:block;text-decoration:none;")
             img.wrap(link)
 
+    format_inline_citations(soup, root)
+
     for key, at_start in (("footer_image", False),):
         path = config.get(key)
         if not path:
@@ -469,7 +493,7 @@ def main():
     config = json.loads(args.config.read_text(encoding="utf-8"))
     if config.get("footer_image") and not Path(config["footer_image"]).is_absolute():
         config["footer_image"] = str(args.config.resolve().parent / config["footer_image"])
-    markdown, questions = question_blocks(args.input.read_text(encoding="utf-8"))
+    markdown, questions = question_blocks(normalize_reference_citations(args.input.read_text(encoding="utf-8")))
     meta_path = args.input.with_name(f"{args.input.stem}-image-meta.json")
     image_meta = json.loads(meta_path.read_text(encoding="utf-8")) if meta_path.is_file() else []
     overrides_path = args.input.with_name(f"{args.input.stem}-image-overrides.json")
