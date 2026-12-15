@@ -252,14 +252,20 @@ def transform(soup, root, config, questions, grids, image_meta, list_markers):
             if title in ("参考资料", "参考文献"):
                 box = soup.new_tag("section", style="border:1px solid #e5e5e5;border-radius:7px;padding:14px 17px;margin:31px 0;background:#fbfbfb;color:#555;")
                 box["data-reference"] = ""
-                label = soup.new_tag("section", style=f"font-size:13px;line-height:1.6;letter-spacing:1px;color:{config['reference_title']};font-weight:800;text-align:center;border-bottom:1px dashed #aaa;margin:0 0 10px;padding-bottom:5px;")
-                label.string = "参考资料"
+                label = soup.new_tag("section", style="font-size:13px;line-height:1.6;color:#555;font-weight:400;text-align:center;margin:0 0 10px;")
+                label.string = "----------------参考文献----------------"
                 box.append(label)
                 scroll = soup.new_tag("section", style="max-height:125px;overflow-y:auto;")
                 sibling = tag.find_next_sibling()
                 while sibling and sibling.name == "p":
                     next_sibling = sibling.find_next_sibling()
                     style(sibling, font_size="12px", line_height="1.45", margin="0 0 5px", letter_spacing="0.4px", color="#555555")
+                    for strong in list(sibling.find_all(["b", "strong"])):
+                        strong.unwrap()
+                    for inline in sibling.find_all(["a", "span"]):
+                        style(inline, color="#555555", font_weight="400", background=None, box_shadow=None)
+                        if inline.name == "a":
+                            style(inline, border_bottom=None, text_decoration="underline", text_decoration_color="#999999")
                     scroll.append(sibling.extract())
                     sibling = next_sibling
                 box.append(scroll)
