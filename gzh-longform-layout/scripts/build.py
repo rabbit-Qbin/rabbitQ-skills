@@ -227,7 +227,6 @@ def format_inline_citations(soup, root):
 
 
 def make_heading(soup, text, config):
-    pale = config["pale"]
     outer = soup.new_tag("section", style="margin:50px 0 25px;text-align:center;")
     outer["data-heading-level"] = "2"
     box = soup.new_tag("section", style="display:inline-block;max-width:100%;box-sizing:border-box;text-align:center;")
@@ -237,7 +236,7 @@ def make_heading(soup, text, config):
     box.append(bar)
     match = re.match(r"^\s*(\d{1,2})\s+(.+)$", text)
     if match:
-        n = soup.new_tag("section", style=f"font-size:62px;line-height:1;font-weight:900;color:{pale};margin:0 0 3px;")
+        n = soup.new_tag("section", style=f"display:block;width:52px;height:52px;margin:0 auto 8px;border-radius:50%;background:{config['accent']};color:#fff;font-size:26px;line-height:52px;font-weight:900;")
         n["data-heading-number"] = ""
         n.string = match.group(1)
         box.append(n)
@@ -497,7 +496,7 @@ const $=(s,r=document)=>r.querySelector(s), $$=(s,r=document)=>[...r.querySelect
 const options=['heading2','headingmark','list','listmark','underline','highlight','ref','table'];
 function apply(){
   const o=Object.fromEntries(options.map(id=>[id,$('#'+id).value]));
-  $$('[data-heading-level="2"]',article).forEach(el=>{const box=$('[data-heading-box]',el),line=$('[data-heading-line]',el),num=$('[data-heading-number]',el),bar=$('[data-heading-bar]',el);box.style.border=o.heading2==='cards'?'1px solid #e5e5e5':'0';box.style.borderRadius=o.heading2==='cards'?'6px':'0';box.style.padding=o.heading2==='cards'?'14px 20px':'0';line.style.display=o.heading2==='cards'?'none':'block';bar.style.display=o.headingmark==='bar'?'inline-block':'none';if(num){num.style.display=o.headingmark==='bar'?'none':o.headingmark==='circle'?'inline-block':'block';num.style.background=o.headingmark==='circle'?'#e00030':'transparent';num.style.color=o.headingmark==='circle'?'#fff':'#f7d6dd';num.style.width=o.headingmark==='circle'?'52px':'';num.style.height=o.headingmark==='circle'?'52px':'';num.style.lineHeight=o.headingmark==='circle'?'52px':'1';num.style.borderRadius=o.headingmark==='circle'?'50%':'0';num.style.fontSize=o.headingmark==='circle'?'26px':'62px';num.style.margin='0 0 8px'}});
+  $$('[data-heading-level="2"]',article).forEach(el=>{const box=$('[data-heading-box]',el),line=$('[data-heading-line]',el),num=$('[data-heading-number]',el),bar=$('[data-heading-bar]',el);box.style.border=o.heading2==='cards'?'1px solid #e5e5e5':'0';box.style.borderRadius=o.heading2==='cards'?'6px':'0';box.style.padding=o.heading2==='cards'?'14px 20px':'0';line.style.display=o.heading2==='cards'?'none':'block';bar.style.display=o.headingmark==='bar'?'inline-block':'none';if(num){num.style.display=o.headingmark==='bar'?'none':'block';num.style.background=o.headingmark==='circle'?'#e00030':'transparent';num.style.color=o.headingmark==='circle'?'#fff':'#f7d6dd';num.style.width=o.headingmark==='circle'?'52px':'';num.style.height=o.headingmark==='circle'?'52px':'';num.style.lineHeight=o.headingmark==='circle'?'52px':'1';num.style.borderRadius=o.headingmark==='circle'?'50%':'0';num.style.fontSize=o.headingmark==='circle'?'26px':'62px';num.style.margin=o.headingmark==='circle'?'0 auto 8px':'0 0 8px'}});
   $$('[data-subheading]',article).forEach(el=>{el.style.border='0';el.style.borderLeft='3px solid #e00030';el.style.paddingLeft='12px'});
   $$('[data-underline]',article).forEach(el=>el.style.textDecorationColor=o.underline==='gray'?'#aaa':'#c36c7e');
   const colors={yellow:'#fff6b8',pink:'#ffe7ed',blue:'#e7f2ff',mint:'#e4f5eb'};
