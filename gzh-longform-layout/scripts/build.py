@@ -228,7 +228,14 @@ def format_inline_citations(soup, root):
 
 def make_heading(soup, text, config):
     outer = soup.new_tag("section", style="margin:50px 0 25px;text-align:center;")
-    outer["data-heading-level"] = "2"
+    outer["data-heading-level"] = "1"
+    motif = soup.new_tag("section", style="display:none;height:20px;margin:0 0 4px;text-align:left;")
+    motif["data-heading-motif"] = ""
+    motif.append(BeautifulSoup(
+        f'<span style="display:inline-block;width:76px;height:18px;background:{config["accent"]};clip-path:polygon(0 0,100% 0,88% 100%,0 100%);"></span>'
+        f'<span style="display:inline-block;width:7px;height:20px;background:{config["accent"]};transform:skew(-25deg);margin-left:1px;"></span>'
+        f'<span style="display:inline-block;width:4px;height:20px;background:{config["accent"]};transform:skew(-25deg);margin-left:6px;"></span>', "html.parser"))
+    outer.append(motif)
     box = soup.new_tag("section", style="display:inline-block;max-width:100%;box-sizing:border-box;text-align:center;")
     box["data-heading-box"] = ""
     bar = soup.new_tag("span", style=f"display:none;width:8px;height:30px;background:{config['accent']};vertical-align:middle;margin-right:12px;")
@@ -248,6 +255,45 @@ def make_heading(soup, text, config):
     line["data-heading-line"] = ""
     title.append(line)
     box.append(title)
+    outer.append(box)
+    source_line = soup.new_tag("section", style="display:none;width:16%;border-top:1px dashed #aaa;margin:9px auto 0;")
+    source_line["data-heading-source-line"] = ""
+    outer.append(source_line)
+    sport_line = soup.new_tag("section", style="display:none;width:18%;border-top:2px solid #e9a5b4;margin:10px 0 0 auto;")
+    sport_line["data-heading-sport-line"] = ""
+    outer.append(sport_line)
+    if not match:
+        outer["data-heading-final"] = ""
+        outer["style"] = f"margin:40px 0 16px;text-align:left;border-left:3px solid {config['accent']};padding-left:12px;"
+        box["style"] = "display:block;max-width:100%;text-align:left;"
+        title["style"] = "display:block;font-size:15px;line-height:1.7;font-weight:800;color:#181818;"
+        line["style"] = "display:none;"
+    return outer
+
+
+def make_secondary_heading(soup, text, config):
+    outer = soup.new_tag("section", style="margin:30px 0 16px;line-height:1.7;")
+    outer["data-heading-level"] = "2"
+    box = soup.new_tag("span", style="display:inline-block;max-width:100%;box-sizing:border-box;padding:8px 0;vertical-align:top;")
+    box["data-heading-box"] = ""
+    bar = soup.new_tag("span", style=f"display:none;width:8px;height:24px;background:{config['accent']};vertical-align:middle;margin-right:10px;")
+    bar["data-heading-bar"] = ""
+    box.append(bar)
+    match = re.match(r"^\s*([①-⑳]|\d{1,2}[.、．)])\s*(.*)$", text)
+    if match:
+        mark = soup.new_tag("span", style=f"display:inline-block;vertical-align:middle;margin-right:8px;font-size:20px;font-weight:800;color:{config['accent']};")
+        mark["data-heading-marker"] = ""
+        mark["data-source-marker"] = match.group(1)
+        mark.string = match.group(1)
+        box.append(mark)
+        text = match.group(2)
+    title = soup.new_tag("span", style="display:inline;vertical-align:middle;font-size:15px;font-weight:800;color:#181818;")
+    title["data-heading-title"] = ""
+    title.string = text
+    box.append(title)
+    line = soup.new_tag("span", style="display:block;width:100%;border-bottom:1px solid #e5e5e5;height:0;")
+    line["data-heading-line"] = ""
+    box.append(line)
     outer.append(box)
     return outer
 
@@ -355,8 +401,7 @@ def transform(soup, root, config, questions, grids, image_meta, list_markers):
                 tag.replace_with(make_heading(soup, title, config))
             continue
         if re.search(r"(?:^|;)\s*border-left\s*:\s*3px\s+solid\b", tag.get("style", "")):
-            tag["data-subheading"] = ""
-            style(tag, font_size="15px", line_height="1.7", margin="40px 0 16px", border_left=f"3px solid {config['accent']}", color="#181818")
+            tag.replace_with(make_secondary_heading(soup, tag.get_text(" ", strip=True), config))
 
     for tag in list(root.find_all("section", recursive=False)):
         rows = tag.find_all("p", recursive=False)
@@ -480,24 +525,28 @@ def transform(soup, root, config, questions, grids, image_meta, list_markers):
 
 
 def shell(fragment, title):
+    list_controls = '''<label>序号列表版式<select id="list"><option value="line" selected>文字长度短横线</option><option value="cards">白底细框</option></select></label>
+<label>序号列表标识<select id="listmark"><option value="source" selected>原稿序号</option><option value="plain">不带圈的 1/2</option><option value="dot">红色圆点 ●</option></select></label>''' if 'data-ordered-list-row' in fragment else ''
     controls = '''<button id="copy" type="button">一键复制整个正文</button><small id="status">本页图片用于本地预览；公众号后台保存时可能清除内嵌图片，需上传到微信后复核。</small><section class="text-tools-panel"><h2>所选文字样式</h2><small>在右侧同一段内选中文字。再次点击当前样式可取消；清除只作用于所选文字。</small><div class="text-tools"><button type="button" data-text-format="underline">虚线下划线</button><button type="button" data-text-format="black">黑色加粗</button><button type="button" data-text-format="red">红色加粗</button><button type="button" data-text-format="highlight">高亮</button><button type="button" data-text-format="clear">清除所选全部样式</button></div></section><h2>排版样式</h2>
-<small>标题按本篇实际出现的井号数量从少到多分级；独立的 ①② 段落是序号列表。</small>
+<small>文档标题之外，正文标题按本篇出现的井号数量从少到多分级。</small>
+<label>一级标题样式<select id="heading1"><option value="circle" selected>红圈白字序号</option><option value="pale">浅色大数字</option><option value="sport">左上运动元素＋右下横线</option></select></label>
 <label>二级标题版式<select id="heading2"><option value="line" selected>文字长度短横线</option><option value="cards">白底细框</option></select></label>
-<label>二级标题序号<select id="headingmark"><option value="circle" selected>红色圆圈序号</option><option value="plain">不带圆圈的序号</option><option value="bar">左侧红色竖块</option></select></label>
-<label>序号列表版式<select id="list"><option value="line" selected>文字长度短横线</option><option value="cards">白底细框</option></select></label>
-<label>序号列表标识<select id="listmark"><option value="source" selected>原稿圈号 ①②</option><option value="plain">不带圈的 1/2</option><option value="dot">红色圆点 ●</option></select></label>
+<label>二级标题序号<select id="headingmark"><option value="circle" selected>原稿圈号 ①②</option><option value="plain">不带圈的 1/2</option><option value="bar">左侧红色竖块</option></select></label>
+GZHLISTCONTROLS
 <label>虚线下划线<select id="underline"><option value="red">柔和玫红虚线</option><option value="gray">灰色虚线</option></select></label>
 <label>整字高亮<select id="highlight"><option value="yellow">浅黄</option><option value="pink">浅粉</option><option value="blue">浅蓝</option><option value="mint">浅绿</option></select></label>
 <label>参考文献<select id="ref"><option value="plain">白灰底边框模块</option><option value="soft">暖白灰底边框模块</option></select></label>
 <label>表格表头<select id="table"><option value="light">浅红底＋黑字</option><option value="red">品牌红底＋白字</option></select></label>
 <details><summary>逐张调整图片大小与边框</summary><div id="image-controls"></div></details><details><summary>并排图片布局</summary><div id="grid-controls"></div></details>'''
+    controls = controls.replace('GZHLISTCONTROLS', list_controls)
     script = r'''const article=document.querySelector('#article > section'),status=document.querySelector('#status');
 const $=(s,r=document)=>r.querySelector(s), $$=(s,r=document)=>[...r.querySelectorAll(s)];
-const options=['heading2','headingmark','list','listmark','underline','highlight','ref','table'];
+const options=['heading1','heading2','headingmark','underline','highlight','ref','table'];
+if($('#list'))options.push('list','listmark');
 function apply(){
   const o=Object.fromEntries(options.map(id=>[id,$('#'+id).value]));
-  $$('[data-heading-level="2"]',article).forEach(el=>{const box=$('[data-heading-box]',el),line=$('[data-heading-line]',el),num=$('[data-heading-number]',el),bar=$('[data-heading-bar]',el);box.style.border=o.heading2==='cards'?'1px solid #e5e5e5':'0';box.style.borderRadius=o.heading2==='cards'?'6px':'0';box.style.padding=o.heading2==='cards'?'14px 20px':'0';line.style.display=o.heading2==='cards'?'none':'block';bar.style.display=o.headingmark==='bar'?'inline-block':'none';if(num){num.style.display=o.headingmark==='bar'?'none':'block';num.style.background=o.headingmark==='circle'?'#e00030':'transparent';num.style.color=o.headingmark==='circle'?'#fff':'#f7d6dd';num.style.width=o.headingmark==='circle'?'52px':'';num.style.height=o.headingmark==='circle'?'52px':'';num.style.lineHeight=o.headingmark==='circle'?'52px':'1';num.style.borderRadius=o.headingmark==='circle'?'50%':'0';num.style.fontSize=o.headingmark==='circle'?'26px':'62px';num.style.margin=o.headingmark==='circle'?'0 auto 8px':'0 0 8px'}});
-  $$('[data-subheading]',article).forEach(el=>{el.style.border='0';el.style.borderLeft='3px solid #e00030';el.style.paddingLeft='12px'});
+  $$('[data-heading-level="1"]:not([data-heading-final])',article).forEach(el=>{const mode=o.heading1,num=$('[data-heading-number]',el),box=$('[data-heading-box]',el),title=$('[data-heading-title]',el);el.style.margin=mode==='circle'?'50px 0 25px':'58px 0 25px';el.style.padding=mode==='sport'?'20px 0 24px':'0';$('[data-heading-motif]',el).style.display=mode==='sport'?'block':'none';box.style.display=mode==='circle'?'inline-block':'block';num.style.display='block';num.style.width=mode==='circle'?'52px':'';num.style.height=mode==='circle'?'52px':'';num.style.margin=mode==='circle'?'0 auto 8px':'0 0 3px';num.style.borderRadius=mode==='circle'?'50%':'0';num.style.background=mode==='circle'?'#e00030':'transparent';num.style.color=mode==='circle'?'#fff':'#f7d6dd';num.style.fontSize=mode==='circle'?'26px':'62px';num.style.lineHeight=mode==='circle'?'52px':'1';title.style.display=mode==='circle'?'inline-block':'block';$('[data-heading-line]',el).style.display=mode==='circle'?'block':'none';$('[data-heading-source-line]',el).style.display=mode==='pale'?'block':'none';$('[data-heading-sport-line]',el).style.display=mode==='sport'?'block':'none'});
+  $$('[data-heading-level="2"]',article).forEach(el=>{const box=$('[data-heading-box]',el),line=$('[data-heading-line]',el),mark=$('[data-heading-marker]',el),bar=$('[data-heading-bar]',el);box.style.border=o.heading2==='cards'?'1px solid #e5e5e5':'0';box.style.borderRadius=o.heading2==='cards'?'6px':'0';box.style.padding=o.heading2==='cards'?'12px 15px':'8px 0';line.style.display=o.heading2==='cards'?'none':'block';bar.style.display=o.headingmark==='bar'?'inline-block':'none';if(mark){const source=mark.dataset.sourceMarker,n='①②③④⑤⑥⑦⑧⑨⑩⑪⑫⑬⑭⑮⑯⑰⑱⑲⑳'.indexOf(source)+1;mark.style.display=o.headingmark==='bar'?'none':'inline-block';mark.textContent=o.headingmark==='plain'?(n?String(n):source.replace(/[.、．)]$/,'')):source}});
   $$('[data-underline]',article).forEach(el=>el.style.textDecorationColor=o.underline==='gray'?'#aaa':'#c36c7e');
   const colors={yellow:'#fff6b8',pink:'#ffe7ed',blue:'#e7f2ff',mint:'#e4f5eb'};
   $$('[data-highlight]',article).forEach(el=>{el.style.background=colors[o.highlight];el.style.padding='3px 0';el.style.borderRadius='2px'});
