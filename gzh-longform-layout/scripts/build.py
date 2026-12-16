@@ -4,6 +4,7 @@
 import argparse
 import base64
 import copy
+from difflib import SequenceMatcher
 import json
 import mimetypes
 from pathlib import Path
@@ -30,6 +31,57 @@ def style(tag, **changes):
         else:
             current[key] = value
     tag["style"] = ";".join(f"{key}:{value}" for key, value in current.items()) + ";"
+
+
+def apply_source_text_styles(soup, root, annotations, config):
+    """Restore Feishu inline styles after the Markdown converter has run."""
+    containers = root.find_all("p") + [tag for tag in root.find_all("section")
+                                       if not tag.find(["p", "section"]) and tag.get_text(strip=True)]
+    for entry in annotations:
+        target = entry["text"]
+        color = entry.get("color")
+        if color and not re.fullmatch(r"#[0-9a-fA-F]{3,8}|rgba?\([\d.,\s%]+\)", color):
+            raise ValueError(f"Unsupported Feishu text color: {color}")
+        choices = []
+        for container in containers:
+            nodes = [node for node in container.find_all(string=True) if target in str(node)]
+            if nodes:
+                score = SequenceMatcher(None, entry["paragraph"].strip(), container.get_text().strip()).ratio()
+                choices.append((score, container, nodes))
+        if not choices:
+            raise RuntimeError(f"Could not place Feishu text style: {target[:40]}")
+        _, container, nodes = max(choices, key=lambda item: item[0])
+        node = nodes[0]
+        if str(node) == target and node.parent.name == "span":
+            styled = node.parent
+            if color:
+                style(styled, color=color)
+            if entry.get("bold"):
+                style(styled, font_weight="700")
+            if entry.get("underline"):
+                styled["data-underline"] = ""
+                style(styled, text_decoration_line="underline", text_decoration_style="dashed",
+                      text_decoration_color=config["muted_accent"], text_decoration_thickness="1px",
+                      text_underline_offset="5px")
+            continue
+        before, after = str(node).split(target, 1)
+        styled = soup.new_tag("span")
+        styled.string = target
+        if color:
+            style(styled, color=color)
+        if entry.get("bold"):
+            style(styled, font_weight="700")
+        if entry.get("underline"):
+            styled["data-underline"] = ""
+            style(styled, text_decoration_line="underline", text_decoration_style="dashed",
+                  text_decoration_color=config["muted_accent"], text_decoration_thickness="1px",
+                  text_underline_offset="5px")
+        if before:
+            node.insert_before(NavigableString(before))
+        node.insert_before(styled)
+        if after:
+            node.insert_before(NavigableString(after))
+        node.extract()
 
 
 def data_uri(path):
@@ -134,21 +186,20 @@ def make_grid(soup, columns, index, config):
     return group
 
 
-def promote_numbered_sections(markdown):
+def normalize_heading_levels(markdown):
+    """Map the source's distinct # depths to H1/H2/H3, without reading title numbers."""
+    depths = sorted({len(m.group(1)) for line in markdown.splitlines()
+                     if (m := re.match(r"^(#{1,6})\s+", line))})
     lines = []
     for line in markdown.splitlines():
         reference_title = re.sub(r"^#{1,6}\s*", "", line.strip()).strip("* ")
         if reference_title in ("参考资料", "参考文献"):
             lines.append(f"## {reference_title}")
             continue
-        match = re.match(r"^(#{3,6})\s+(.+?)\s*$", line)
+        match = re.match(r"^(#{1,6})\s+(.+?)\s*$", line)
         if match:
             level, text = match.groups()
-            heading = text.strip().strip("*").strip()
-            if re.match(r"^(?:\d{1,2}|[一二三四五六七八九十]+)(?:\s+|[.．、])", heading):
-                line = f"## {heading}"
-            elif len(level) >= 4:
-                line = f"### {text}"
+            line = f"{'#' * min(depths.index(len(level)) + 1, 3)} {text}"
         lines.append(line)
     return "\n".join(lines) + "\n"
 
@@ -175,31 +226,30 @@ def format_inline_citations(soup, root):
         node.extract()
 
 
-def make_heading(soup, number, text, config):
-    accent = config["accent"]
+def make_heading(soup, text, config):
     pale = config["pale"]
-    split = config.get("heading") == "split"
-    outer = soup.new_tag("section", style="margin:58px 0 25px;text-align:center;")
-    outer["data-heading"] = ""
-    motif = soup.new_tag("section", style=f"display:{'block' if split else 'none'};height:20px;width:20%;margin:0 0 4px;text-align:left;")
-    motif["data-motif"] = ""
-    motif.append(BeautifulSoup(
-        f'<span style="display:inline-block;width:76px;height:18px;background:{accent};clip-path:polygon(0 0,100% 0,88% 100%,0 100%);"></span>'
-        f'<span style="display:inline-block;width:7px;height:20px;background:{accent};transform:skew(-25deg);margin-left:1px;"></span>'
-        f'<span style="display:inline-block;width:4px;height:20px;background:{accent};transform:skew(-25deg);margin-left:6px;"></span>'
-        f'<span style="display:inline-block;width:2px;height:20px;background:{accent};transform:skew(-25deg);margin-left:6px;"></span>', "html.parser"))
-    outer.append(motif)
-    n = soup.new_tag("section", style=f"font-size:62px;line-height:1;font-weight:900;color:{pale};margin:0 0 3px;")
-    n["data-heading-number"] = ""
-    n.string = number
-    outer.append(n)
-    title = soup.new_tag("section", style="font-size:19px;line-height:1.4;font-weight:800;color:#181818;")
+    outer = soup.new_tag("section", style="margin:50px 0 25px;text-align:center;")
+    outer["data-heading-level"] = "2"
+    box = soup.new_tag("section", style="display:inline-block;max-width:100%;box-sizing:border-box;text-align:center;")
+    box["data-heading-box"] = ""
+    bar = soup.new_tag("span", style=f"display:none;width:8px;height:30px;background:{config['accent']};vertical-align:middle;margin-right:12px;")
+    bar["data-heading-bar"] = ""
+    box.append(bar)
+    match = re.match(r"^\s*(\d{1,2})\s+(.+)$", text)
+    if match:
+        n = soup.new_tag("section", style=f"font-size:62px;line-height:1;font-weight:900;color:{pale};margin:0 0 3px;")
+        n["data-heading-number"] = ""
+        n.string = match.group(1)
+        box.append(n)
+        text = match.group(2)
+    title = soup.new_tag("section", style="display:inline-block;font-size:19px;line-height:1.4;font-weight:800;color:#181818;max-width:100%;")
     title["data-heading-title"] = ""
-    title.string = re.sub(r"^\s*(?:\d{2}\s*)?[|｜、.．]?\s*", "", text)
-    outer.append(title)
-    line = soup.new_tag("section", style=(f"width:18%;border-top:2px solid #e9a5b4;margin:10px 0 0 auto;" if split else "width:16%;border-top:1px dashed #aaa;margin:9px auto 0;"))
+    title.string = text
+    line = soup.new_tag("section", style="width:100%;border-top:1px solid #d9d9d9;margin:8px auto 0;")
     line["data-heading-line"] = ""
-    outer.append(line)
+    title.append(line)
+    box.append(title)
+    outer.append(box)
     return outer
 
 
@@ -218,12 +268,15 @@ def make_question(soup, lines):
 
 
 def make_list_row(soup, marker_text, body_parts, accent):
-    row = soup.new_tag("section", style="display:block;line-height:28px;background:#fff;border:1px solid #e5e5e5;border-radius:6px;padding:12px 15px;margin:0 0 9px;")
-    row["data-list-row"] = ""
+    row = soup.new_tag("section", style="display:block;line-height:28px;margin:0 0 9px;")
+    row["data-ordered-list-row"] = ""
+    content = soup.new_tag("span", style="display:inline-block;max-width:100%;box-sizing:border-box;vertical-align:top;padding:8px 0;")
+    content["data-list-content"] = ""
     marker_width = max(22, len(marker_text) * 13)
     mark = soup.new_tag("span", style=f"display:inline-block;vertical-align:middle;position:relative;top:-3px;width:{marker_width}px;margin-right:8px;font-size:20px;font-weight:800;line-height:28px;color:{accent};text-align:center;")
     mark.string = marker_text
     mark["data-list-marker"] = marker_text
+    mark["data-source-marker"] = marker_text
     body = soup.new_tag("span", style="display:inline;vertical-align:middle;font-size:15px;line-height:28px;color:#303030;")
     for child in body_parts:
         part = copy.deepcopy(child)
@@ -234,7 +287,11 @@ def make_list_row(soup, marker_text, body_parts, accent):
     bold = body.find(["b", "strong"]) or body.find("span", style=lambda value: value and re.search(r"font-weight:\s*(?:700|bold)", value))
     if bold and bold.get_text(strip=True) == body.get_text(strip=True):
         body["data-list-heading"] = ""
-    row.extend([mark, body])
+    content.extend([mark, body])
+    line = soup.new_tag("span", style="display:block;width:100%;border-bottom:1px solid #e5e5e5;height:0;")
+    line["data-list-line"] = ""
+    content.append(line)
+    row.append(content)
     return row
 
 
@@ -296,7 +353,7 @@ def transform(soup, root, config, questions, grids, image_meta, list_markers):
                 box.append(scroll)
                 tag.replace_with(box)
             else:
-                tag.replace_with(make_heading(soup, number.get_text(strip=True), title, config))
+                tag.replace_with(make_heading(soup, title, config))
             continue
         if re.search(r"(?:^|;)\s*border-left\s*:\s*3px\s+solid\b", tag.get("style", "")):
             tag["data-subheading"] = ""
@@ -425,26 +482,27 @@ def transform(soup, root, config, questions, grids, image_meta, list_markers):
 
 def shell(fragment, title):
     controls = '''<button id="copy" type="button">一键复制整个正文</button><small id="status">本页图片用于本地预览；公众号后台保存时可能清除内嵌图片，需上传到微信后复核。</small><section class="text-tools-panel"><h2>所选文字样式</h2><small>在右侧同一段内选中文字。再次点击当前样式可取消；清除只作用于所选文字。</small><div class="text-tools"><button type="button" data-text-format="underline">虚线下划线</button><button type="button" data-text-format="black">黑色加粗</button><button type="button" data-text-format="red">红色加粗</button><button type="button" data-text-format="highlight">高亮</button><button type="button" data-text-format="clear">清除所选全部样式</button></div></section><h2>排版样式</h2>
-<label>一级标题<select id="heading"><option value="center">居中浅红编号＋灰虚线</option><option value="split">居中分块＋红色速度斜纹</option></select></label>
-<label>二级标题<select id="sub"><option value="bar">竖块（无序号）</option><option value="circle" selected>序号圆圈</option><option value="pale">浅红 1/2/3</option></select></label>
+<small>标题按本篇实际出现的井号数量从少到多分级；独立的 ①② 段落是序号列表。</small>
+<label>二级标题版式<select id="heading2"><option value="line" selected>文字长度短横线</option><option value="cards">白底细框</option></select></label>
+<label>二级标题序号<select id="headingmark"><option value="circle" selected>红色圆圈序号</option><option value="plain">不带圆圈的序号</option><option value="bar">左侧红色竖块</option></select></label>
+<label>序号列表版式<select id="list"><option value="line" selected>文字长度短横线</option><option value="cards">白底细框</option></select></label>
+<label>序号列表标识<select id="listmark"><option value="source" selected>原稿圈号 ①②</option><option value="plain">不带圈的 1/2</option><option value="dot">红色圆点 ●</option></select></label>
 <label>虚线下划线<select id="underline"><option value="red">柔和玫红虚线</option><option value="gray">灰色虚线</option></select></label>
 <label>整字高亮<select id="highlight"><option value="yellow">浅黄</option><option value="pink">浅粉</option><option value="blue">浅蓝</option><option value="mint">浅绿</option></select></label>
-<label>分点排法<select id="list"><option value="cards">白底细边卡片</option><option value="plain">仅细分隔线</option></select></label>
 <label>参考文献<select id="ref"><option value="plain">白灰底边框模块</option><option value="soft">暖白灰底边框模块</option></select></label>
 <label>表格表头<select id="table"><option value="light">浅红底＋黑字</option><option value="red">品牌红底＋白字</option></select></label>
 <details><summary>逐张调整图片大小与边框</summary><div id="image-controls"></div></details><details><summary>并排图片布局</summary><div id="grid-controls"></div></details>'''
     script = r'''const article=document.querySelector('#article > section'),status=document.querySelector('#status');
 const $=(s,r=document)=>r.querySelector(s), $$=(s,r=document)=>[...r.querySelectorAll(s)];
-const options=['heading','sub','underline','highlight','list','ref','table'];
+const options=['heading2','headingmark','list','listmark','underline','highlight','ref','table'];
 function apply(){
   const o=Object.fromEntries(options.map(id=>[id,$('#'+id).value]));
-  $$('[data-heading]',article).forEach(el=>{const split=o.heading==='split';el.style.padding=split?'20px 0 24px':'0';$('[data-motif]',el).style.display=split?'block':'none';$('[data-heading-line]',el).style.cssText=split?'width:18%;border-top:2px solid #e9a5b4;margin:10px 0 0 auto;':'width:16%;border-top:1px dashed #aaa;margin:9px auto 0;';});
+  $$('[data-heading-level="2"]',article).forEach(el=>{const box=$('[data-heading-box]',el),line=$('[data-heading-line]',el),num=$('[data-heading-number]',el),bar=$('[data-heading-bar]',el);box.style.border=o.heading2==='cards'?'1px solid #e5e5e5':'0';box.style.borderRadius=o.heading2==='cards'?'6px':'0';box.style.padding=o.heading2==='cards'?'14px 20px':'0';line.style.display=o.heading2==='cards'?'none':'block';bar.style.display=o.headingmark==='bar'?'inline-block':'none';if(num){num.style.display=o.headingmark==='bar'?'none':o.headingmark==='circle'?'inline-block':'block';num.style.background=o.headingmark==='circle'?'#e00030':'transparent';num.style.color=o.headingmark==='circle'?'#fff':'#f7d6dd';num.style.width=o.headingmark==='circle'?'52px':'';num.style.height=o.headingmark==='circle'?'52px':'';num.style.lineHeight=o.headingmark==='circle'?'52px':'1';num.style.borderRadius=o.headingmark==='circle'?'50%':'0';num.style.fontSize=o.headingmark==='circle'?'26px':'62px';num.style.margin='0 0 8px'}});
   $$('[data-subheading]',article).forEach(el=>{el.style.border='0';el.style.borderLeft='3px solid #e00030';el.style.paddingLeft='12px'});
-  $$('[data-list-heading]',article).forEach(el=>{const mark=$('[data-list-marker]',el.closest('[data-list-row]'));const original=mark.dataset.listMarker;const n='①②③④⑤⑥⑦⑧⑨⑩⑪⑫⑬⑭⑮⑯⑰⑱⑲⑳'.indexOf(original)+1;el.style.border='0';el.style.paddingLeft='0';el.style.display='inline-block';if(o.sub==='bar'){el.style.borderLeft='8px solid #e00030';el.style.paddingLeft='12px'}mark.style.display=o.sub==='bar'?'none':'inline-block';mark.style.width=o.sub==='pale'?'30px':'22px';mark.style.fontSize=o.sub==='pale'?'26px':'20px';mark.style.fontWeight=o.sub==='pale'?'400':'800';mark.style.color=o.sub==='pale'?'#e9a5b4':'#e00030';mark.style.top=o.sub==='pale'?'0':'-3px';mark.textContent=o.sub==='pale'?String(n||parseInt(original,10)||1):original});
   $$('[data-underline]',article).forEach(el=>el.style.textDecorationColor=o.underline==='gray'?'#aaa':'#c36c7e');
   const colors={yellow:'#fff6b8',pink:'#ffe7ed',blue:'#e7f2ff',mint:'#e4f5eb'};
   $$('[data-highlight]',article).forEach(el=>{el.style.background=colors[o.highlight];el.style.padding='3px 0';el.style.borderRadius='2px'});
-  $$('[data-list-row]',article).forEach(el=>{el.style.border=o.list==='cards'?'1px solid #e5e5e5':'0';el.style.borderBottom='1px solid #e5e5e5';el.style.borderRadius=o.list==='cards'?'6px':'0'});
+  $$('[data-ordered-list-row]',article).forEach(el=>{const box=$('[data-list-content]',el),line=$('[data-list-line]',el),mark=$('[data-list-marker]',el),source=mark.dataset.sourceMarker,n='①②③④⑤⑥⑦⑧⑨⑩⑪⑫⑬⑭⑮⑯⑰⑱⑲⑳'.indexOf(source)+1;box.style.border=o.list==='cards'?'1px solid #e5e5e5':'0';box.style.borderRadius=o.list==='cards'?'6px':'0';box.style.padding=o.list==='cards'?'12px 15px':'8px 0';line.style.display=o.list==='cards'?'none':'block';mark.textContent=o.listmark==='dot'?'●':o.listmark==='plain'?(n?String(n):source.replace(/[.、．)]$/,'')):source;mark.style.fontSize=o.listmark==='dot'?'17px':'20px';mark.style.width=o.listmark==='dot'?'22px':Math.max(22,mark.textContent.length*13)+'px'});
   $$('[data-reference]',article).forEach(el=>el.style.background=o.ref==='soft'?'#fffaf8':'#fbfbfb');
   $$('table:not([data-grid]) th',article).forEach(el=>{el.style.background=o.table==='red'?'#e00030':'#fff3f6';el.style.color=o.table==='red'?'#fff':'#181818'});
 }
@@ -537,6 +595,8 @@ def main():
     markdown, questions = question_blocks(normalize_reference_citations(args.input.read_text(encoding="utf-8")))
     meta_path = args.input.with_name(f"{args.input.stem}-image-meta.json")
     image_meta = json.loads(meta_path.read_text(encoding="utf-8")) if meta_path.is_file() else []
+    text_styles_path = args.input.with_name(f"{args.input.stem}-text-styles.json")
+    text_styles = json.loads(text_styles_path.read_text(encoding="utf-8")) if text_styles_path.is_file() else []
     overrides_path = args.input.with_name(f"{args.input.stem}-image-overrides.json")
     if overrides_path.is_file():
         for number, overrides in json.loads(overrides_path.read_text(encoding="utf-8")).items():
@@ -548,13 +608,13 @@ def main():
             image_meta[index].update(overrides)
     markdown = absolute_image_paths(markdown, args.input.resolve().parent)
     markdown, grids = extract_grids(markdown)
-    markdown = promote_numbered_sections(markdown)
+    markdown = normalize_heading_levels(markdown)
     markdown, list_markers = protect_list_markers(markdown)
     with tempfile.TemporaryDirectory() as temp:
         staged = Path(temp) / args.input.name
         staged.write_text(markdown, encoding="utf-8")
         base = Path(temp) / "base.html"
-        result = subprocess.run(["node", str(args.converter), str(staged), "-o", str(base), "--plain-lists"], capture_output=True, text=True, encoding="utf-8", errors="replace")
+        result = subprocess.run(["node", str(args.converter), str(staged), "-o", str(base), "--plain-lists", "--keep-heading-numbers"], capture_output=True, text=True, encoding="utf-8", errors="replace")
         if result.returncode:
             raise RuntimeError(result.stderr or result.stdout)
         soup = BeautifulSoup(base.read_text(encoding="utf-8"), "html.parser")
@@ -562,6 +622,7 @@ def main():
         if root is None:
             raise RuntimeError("bggg converter did not return an article section")
         transform(soup, root, config, questions, grids, image_meta, list_markers)
+        apply_source_text_styles(soup, root, text_styles, config)
         args.output.parent.mkdir(parents=True, exist_ok=True)
         args.output.write_text(shell(str(root), soup.title.get_text(strip=True)), encoding="utf-8")
         print(json.dumps({"output": str(args.output), "images": len(root.find_all("img")), "paragraphs": len(root.find_all("p"))}, ensure_ascii=False))

@@ -8,6 +8,30 @@ from pathlib import Path
 import re
 import shutil
 import subprocess
+import xml.etree.ElementTree as ET
+
+
+def text_styles(xml):
+    root = ET.fromstring(f"<root>{xml}</root>")
+    styles = []
+
+    def visit(node, paragraph, bold=False, underline=False, color=None):
+        bold = bold or node.tag in ("b", "strong")
+        underline = underline or node.tag == "u"
+        color = node.get("text-color") or color
+        if node.tag in ("p", "h1", "h2", "h3", "h4", "h5", "h6"):
+            paragraph = "".join(node.itertext())
+        if node.text and paragraph and (color or underline):
+            styles.append({"paragraph": paragraph, "text": node.text, "color": color,
+                           "underline": underline, "bold": bold})
+        for child in node:
+            visit(child, paragraph, bold, underline, color)
+            if child.tail and paragraph and (color or underline):
+                styles.append({"paragraph": paragraph, "text": child.tail, "color": color,
+                               "underline": underline, "bold": bold})
+
+    visit(root, None)
+    return styles
 
 
 def run_cli(args, cwd=None):
@@ -34,7 +58,9 @@ def main():
     assets.mkdir(parents=True, exist_ok=True)
 
     document = run_cli(["docs", "+fetch", "--doc", args.url, "--doc-format", "markdown", "--as", "user"])["document"]
-    xml_document = run_cli(["docs", "+fetch", "--doc", args.url, "--doc-format", "xml", "--as", "user"])["document"]
+    xml_document = run_cli(["docs", "+fetch", "--doc", args.url, "--doc-format", "xml", "--detail", "full", "--as", "user"])["document"]
+    if document.get("revision_id") != xml_document.get("revision_id"):
+        raise RuntimeError("Feishu changed between Markdown and XML fetches; retry the export")
     image_meta = {}
     for tag in re.findall(r"<img\b[^>]*>", xml_document["content"]):
         attrs = dict(re.findall(r'([\w-]+)="([^"]*)"', tag))
@@ -62,6 +88,7 @@ def main():
     output = output_dir / f"{args.slug}.md"
     output.write_text(markdown, encoding="utf-8")
     (output_dir / f"{args.slug}-image-meta.json").write_text(json.dumps(ordered_meta, ensure_ascii=False, indent=2), encoding="utf-8")
+    (output_dir / f"{args.slug}-text-styles.json").write_text(json.dumps(text_styles(xml_document["content"]), ensure_ascii=False, indent=2), encoding="utf-8")
     print(json.dumps({"markdown": str(output), "images": len(tokens), "revision": document.get("revision_id")}, ensure_ascii=False))
 
 
