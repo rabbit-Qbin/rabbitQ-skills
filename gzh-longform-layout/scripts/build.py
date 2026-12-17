@@ -10,6 +10,7 @@ import mimetypes
 from pathlib import Path
 import re
 import subprocess
+import sys
 import tempfile
 from html import escape
 from io import BytesIO
@@ -227,7 +228,7 @@ def format_inline_citations(soup, root):
 
 
 def make_heading(soup, text, config):
-    outer = soup.new_tag("section", style="margin:50px 0 25px;text-align:center;")
+    outer = soup.new_tag("section", style="margin:58px 0 25px;text-align:center;")
     outer["data-heading-level"] = "1"
     motif = soup.new_tag("section", style="display:none;height:20px;margin:0 0 4px;text-align:left;")
     motif["data-heading-motif"] = ""
@@ -236,27 +237,27 @@ def make_heading(soup, text, config):
         f'<span style="display:inline-block;width:7px;height:20px;background:{config["accent"]};transform:skew(-25deg);margin-left:1px;"></span>'
         f'<span style="display:inline-block;width:4px;height:20px;background:{config["accent"]};transform:skew(-25deg);margin-left:6px;"></span>', "html.parser"))
     outer.append(motif)
-    box = soup.new_tag("section", style="display:inline-block;max-width:100%;box-sizing:border-box;text-align:center;")
+    box = soup.new_tag("section", style="display:block;max-width:100%;box-sizing:border-box;text-align:center;")
     box["data-heading-box"] = ""
     bar = soup.new_tag("span", style=f"display:none;width:8px;height:30px;background:{config['accent']};vertical-align:middle;margin-right:12px;")
     bar["data-heading-bar"] = ""
     box.append(bar)
     match = re.match(r"^\s*(\d{1,2})\s+(.+)$", text)
     if match:
-        n = soup.new_tag("section", style=f"display:block;width:52px;height:52px;margin:0 auto 8px;border-radius:50%;background:{config['accent']};color:#fff;font-size:26px;line-height:52px;font-weight:900;")
+        n = soup.new_tag("section", style="display:block;margin:0 0 3px;color:#f7d6dd;font-size:62px;line-height:1;font-weight:900;")
         n["data-heading-number"] = ""
         n.string = match.group(1)
         box.append(n)
         text = match.group(2)
-    title = soup.new_tag("section", style="display:inline-block;font-size:19px;line-height:1.4;font-weight:800;color:#181818;max-width:100%;")
+    title = soup.new_tag("section", style="display:block;font-size:19px;line-height:1.4;font-weight:800;color:#181818;max-width:100%;")
     title["data-heading-title"] = ""
     title.string = text
-    line = soup.new_tag("section", style="width:100%;border-top:1px solid #d9d9d9;margin:8px auto 0;")
+    line = soup.new_tag("section", style="display:none;width:100%;border-top:1px solid #d9d9d9;margin:8px auto 0;")
     line["data-heading-line"] = ""
     title.append(line)
     box.append(title)
     outer.append(box)
-    source_line = soup.new_tag("section", style="display:none;width:16%;border-top:1px dashed #aaa;margin:9px auto 0;")
+    source_line = soup.new_tag("section", style="display:block;width:16%;border-top:1px dashed #aaa;margin:9px auto 0;")
     source_line["data-heading-source-line"] = ""
     outer.append(source_line)
     sport_line = soup.new_tag("section", style="display:none;width:18%;border-top:2px solid #e9a5b4;margin:10px 0 0 auto;")
@@ -264,8 +265,8 @@ def make_heading(soup, text, config):
     outer.append(sport_line)
     if not match:
         outer["data-heading-final"] = ""
-        outer["style"] = "margin:50px 0 25px;text-align:center;"
-        box["style"] = "display:inline-block;max-width:100%;text-align:center;"
+        outer["style"] = "margin:58px 0 25px;text-align:center;"
+        box["style"] = "display:block;max-width:100%;text-align:center;"
         title["style"] = "display:inline-block;font-size:19px;line-height:1.4;font-weight:800;color:#181818;max-width:100%;"
     return outer
 
@@ -354,7 +355,7 @@ def transform(soup, root, config, questions, grids, image_meta, list_markers):
             for old, new in colors.items():
                 value = value.replace(old, new)
             tag["style"] = value
-    root["style"] = "max-width:600px;margin:0 auto;padding:28px 22px 46px;background:#fff;text-align:justify;box-sizing:border-box;"
+    root["style"] = "max-width:600px;margin:0 auto;padding:28px 15px 46px;background:#fff;text-align:justify;box-sizing:border-box;"
 
     for p in root.find_all("p"):
         if "font-size:15.5px" in p.get("style", ""):
@@ -509,7 +510,28 @@ def transform(soup, root, config, questions, grids, image_meta, list_markers):
 
     format_inline_citations(soup, root)
 
-    for key, at_start in (("footer_image", False),):
+    footer_module = config.get("footer_module")
+    if footer_module:
+        module_path = Path(footer_module)
+        hotspot_scripts = Path(__file__).resolve().parents[2] / "gzh-svg-layout" / "scripts"
+        sys.path.insert(0, str(hotspot_scripts))
+        from build_hotspots import render_image
+        for panel in json.loads(module_path.read_text(encoding="utf-8")):
+            asset = module_path.parent / panel["image"]
+            footer = soup.new_tag("section", style="margin:32px 0 0;")
+            footer.append(BeautifulSoup(render_image(asset, panel["regions"]), "html.parser"))
+            for tile in footer.find_all("img"):
+                tile["data-w"] = tile.attrs.pop("width")
+                tile.attrs.pop("height")
+            for link in footer.find_all("a", href=True):
+                label = link.find("img").get("alt", "")
+                link["data-hotspot-label"] = label
+                link["title"] = f"点击前往{label}"
+                link["target"] = "_blank"
+                link["rel"] = "noopener noreferrer"
+            root.append(footer)
+
+    for key, at_start in (() if footer_module else (("footer_image", False),)):
         path = config.get(key)
         if not path:
             continue
@@ -530,7 +552,7 @@ def shell(fragment, title):
 <label>序号列表标识<select id="listmark"><option value="source" selected>原稿序号</option><option value="plain">不带圈的 1/2</option><option value="dot">红色圆点 ●</option></select></label>''' if 'data-ordered-list-row' in fragment else ''
     controls = '''<button id="copy" type="button">一键复制整个正文</button><small id="status">本页图片用于本地预览；公众号后台保存时可能清除内嵌图片，需上传到微信后复核。</small><section class="text-tools-panel"><h2>所选文字样式</h2><small>在右侧同一段内选中文字。再次点击当前样式可取消；清除只作用于所选文字。</small><div class="text-tools"><button type="button" data-text-format="underline">虚线下划线</button><button type="button" data-text-format="black">黑色加粗</button><button type="button" data-text-format="red">红色加粗</button><button type="button" data-text-format="highlight">高亮</button><button type="button" data-text-format="clear">清除所选全部样式</button></div></section><h2>排版样式</h2>
 <small>文档标题之外，正文标题按本篇出现的井号数量从少到多分级。</small>
-<label>一级标题样式<select id="heading1"><option value="circle" selected>红圈白字序号</option><option value="pale">浅色大数字</option><option value="sport">左上运动元素＋右下横线</option></select></label>
+<label>一级标题样式<select id="heading1"><option value="circle">红圈白字序号</option><option value="pale" selected>浅色大数字</option><option value="sport">左上运动元素＋右下横线</option></select></label>
 <label>二级标题版式<select id="heading2"><option value="line" selected>文字长度短横线</option><option value="cards">白底细框</option></select></label>
 <label>二级标题序号<select id="headingmark"><option value="circle" selected>原稿圈号 ①②</option><option value="plain">不带圈的 1/2</option><option value="bar">左侧红色竖块</option></select></label>
 GZHLISTCONTROLS
@@ -648,8 +670,13 @@ $$('img[data-image]',article).forEach((img,i)=>{
 $$('[data-grid]',article).forEach((grid,i)=>{const cells=$$('[data-grid-column]',grid),block=document.createElement('label');block.textContent='并排图片 '+(i+1);const select=document.createElement('select');select.add(new Option('按飞书原稿并排','side'));if(cells.length===3)select.add(new Option('前两张并排＋第三张居中','twoone'));select.add(new Option('纵向排列','stack'));select.value=grid.dataset.layout;select.addEventListener('change',()=>{const mode=select.value;cells.forEach((cell,j)=>{cell.style.display=mode==='stack'?'block':'inline-block';cell.style.width=mode==='stack'?'82%':mode==='twoone'?(j===2?'70%':'50%'):cell.dataset.sourceRatio;cell.style.margin=mode==='stack'?'0 auto 10px':'0';cell.style.verticalAlign='top'});grid.dataset.layout=mode});block.append(select);$('#grid-controls').append(block)});
 apply();
 $('#copy').addEventListener('click',()=>{let copied=false;function write(e){if(!e.clipboardData)return;const clean=article.cloneNode(true);$$('.preview-target',clean).forEach(el=>{el.classList.remove('preview-target');delete el.dataset.previewNumber});e.clipboardData.setData('text/html',clean.outerHTML);e.clipboardData.setData('text/plain',article.innerText);e.preventDefault();copied=true}document.addEventListener('copy',write,{once:true});try{document.execCommand('copy')}finally{document.removeEventListener('copy',write)}status.textContent=copied?'已复制富文本；图片是否留在公众号草稿，必须保存后复核。':'复制失败，请用 Chrome 或 Edge 重试。'});'''
-    return f'''<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>{escape(title)}</title><style>
+    page = f'''<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>{escape(title)}</title><style>
 body{{margin:0;background:#f2f2f2;color:#222;font-family:Arial,"Microsoft YaHei",sans-serif}}main{{max-width:1100px;margin:20px auto;display:grid;grid-template-columns:260px minmax(0,1fr);gap:20px;padding:0 14px}}aside{{align-self:start;position:sticky;top:16px;max-height:calc(100vh - 32px);overflow:auto;background:#fff;padding:18px;border:1px solid #e9e9e9;box-sizing:border-box}}aside h2{{font-size:15px;margin:20px 0 13px}}aside label,.image-control{{display:block;font-size:12px;font-weight:700;margin:0 0 13px}}aside select{{display:block;width:100%;margin:5px 0 0;padding:7px;border:1px solid #ddd;background:#fff;color:#333}}aside details{{border-top:1px solid #eee;padding-top:12px;margin-top:14px}}aside summary{{cursor:pointer;font-size:13px;font-weight:700}}aside .text-tools{{display:grid;grid-template-columns:1fr 1fr;gap:6px}}aside .text-tools button{{padding:7px 4px;font-size:12px}}.image-control{{border-top:1px solid #eee;padding:11px 7px 5px;margin:0 -7px;border-radius:6px}}.image-control.is-current{{background:#fff2f5;box-shadow:inset 3px 0 #e00030}}.image-control-head{{display:flex;align-items:center;gap:8px}}.image-control-thumb{{width:46px;height:46px;flex:none;object-fit:cover;border:1px solid #ddd;border-radius:4px}}.image-control strong{{display:block;line-height:1.4;font-size:12px;flex:1;min-width:0}}button{{width:100%;border:0;background:#e00030;color:#fff;padding:12px;font-size:15px;font-weight:700;cursor:pointer}}button.locate-button{{width:auto;flex:none;padding:6px 7px;font-size:11px;background:#fff;color:#c22139;border:1px solid #e7a6b1;border-radius:4px}}small{{display:block;color:#666;line-height:1.5;margin-top:10px}}#article{{background:#fff;min-width:0}}#article .preview-target{{outline:3px solid #e00030;outline-offset:4px;position:relative}}#article .preview-target::after{{content:'图 ' attr(data-preview-number);position:absolute;left:5px;top:5px;background:#e00030;color:#fff;font-size:12px;line-height:1.4;padding:2px 5px;border-radius:3px;z-index:1}}@media(max-width:700px){{main{{display:block;margin:10px auto;padding:0 10px}}aside{{position:static;max-height:none;margin-bottom:12px}}}}</style></head><body><main><aside>{controls}</aside><div id="article">{fragment}</div></main><script>{script}</script></body></html>'''
+    hotspot_preview = ('<style>#article a[data-hotspot-label]{outline:2px dashed #e00030;'
+                       'outline-offset:-2px;cursor:pointer}#article a[data-hotspot-label]:hover,'
+                       '#article a[data-hotspot-label]:focus{outline:3px solid #e00030;'
+                       'outline-offset:-3px}</style>')
+    return page.replace("</head>", hotspot_preview + "</head>", 1)
 
 
 def main():
@@ -660,8 +687,9 @@ def main():
     parser.add_argument("--converter", type=Path, default=Path.home() / ".agents/skills/bggg-creator-md2html/scripts/convert.js")
     args = parser.parse_args()
     config = json.loads(args.config.read_text(encoding="utf-8"))
-    if config.get("footer_image") and not Path(config["footer_image"]).is_absolute():
-        config["footer_image"] = str(args.config.resolve().parent / config["footer_image"])
+    for key in ("footer_image", "footer_module"):
+        if config.get(key) and not Path(config[key]).is_absolute():
+            config[key] = str(args.config.resolve().parent / config[key])
     markdown, questions = question_blocks(normalize_reference_citations(args.input.read_text(encoding="utf-8")))
     meta_path = args.input.with_name(f"{args.input.stem}-image-meta.json")
     image_meta = json.loads(meta_path.read_text(encoding="utf-8")) if meta_path.is_file() else []
