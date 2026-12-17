@@ -264,15 +264,14 @@ def make_heading(soup, text, config):
     outer.append(sport_line)
     if not match:
         outer["data-heading-final"] = ""
-        outer["style"] = f"margin:40px 0 16px;text-align:left;border-left:3px solid {config['accent']};padding-left:12px;"
-        box["style"] = "display:block;max-width:100%;text-align:left;"
-        title["style"] = "display:block;font-size:15px;line-height:1.7;font-weight:800;color:#181818;"
-        line["style"] = "display:none;"
+        outer["style"] = "margin:50px 0 25px;text-align:center;"
+        box["style"] = "display:inline-block;max-width:100%;text-align:center;"
+        title["style"] = "display:inline-block;font-size:19px;line-height:1.4;font-weight:800;color:#181818;max-width:100%;"
     return outer
 
 
 def make_secondary_heading(soup, text, config):
-    outer = soup.new_tag("section", style="margin:30px 0 16px;line-height:1.7;")
+    outer = soup.new_tag("section", style="margin:30px 0 16px;line-height:24px;")
     outer["data-heading-level"] = "2"
     box = soup.new_tag("span", style="display:inline-block;max-width:100%;box-sizing:border-box;padding:8px 0;vertical-align:top;")
     box["data-heading-box"] = ""
@@ -281,19 +280,21 @@ def make_secondary_heading(soup, text, config):
     box.append(bar)
     match = re.match(r"^\s*([①-⑳]|\d{1,2}[.、．)])\s*(.*)$", text)
     if match:
-        mark = soup.new_tag("span", style=f"display:inline-block;vertical-align:middle;margin-right:8px;font-size:20px;font-weight:800;color:{config['accent']};")
+        mark = soup.new_tag("span", style=f"display:inline-block;vertical-align:baseline;margin-right:8px;font-size:20px;line-height:24px;font-weight:800;color:{config['accent']};")
         mark["data-heading-marker"] = ""
         mark["data-source-marker"] = match.group(1)
         mark.string = match.group(1)
         box.append(mark)
         text = match.group(2)
-    title = soup.new_tag("span", style="display:inline;vertical-align:middle;font-size:15px;font-weight:800;color:#181818;")
+    text_box = soup.new_tag("span", style="display:inline-block;position:relative;vertical-align:baseline;max-width:100%;line-height:24px;")
+    title = soup.new_tag("span", style="display:block;font-size:15px;line-height:24px;font-weight:800;color:#181818;")
     title["data-heading-title"] = ""
     title.string = text
-    box.append(title)
-    line = soup.new_tag("span", style="display:block;width:100%;border-bottom:1px solid #e5e5e5;height:0;")
+    text_box.append(title)
+    line = soup.new_tag("span", style="display:block;position:absolute;top:calc(100% + 3px);left:-5px;width:calc(100% + 10px);border-bottom:1px solid #e5e5e5;height:0;")
     line["data-heading-line"] = ""
-    box.append(line)
+    text_box.append(line)
+    box.append(text_box)
     outer.append(box)
     return outer
 
@@ -545,8 +546,29 @@ const options=['heading1','heading2','headingmark','underline','highlight','ref'
 if($('#list'))options.push('list','listmark');
 function apply(){
   const o=Object.fromEntries(options.map(id=>[id,$('#'+id).value]));
-  $$('[data-heading-level="1"]:not([data-heading-final])',article).forEach(el=>{const mode=o.heading1,num=$('[data-heading-number]',el),box=$('[data-heading-box]',el),title=$('[data-heading-title]',el);el.style.margin=mode==='circle'?'50px 0 25px':'58px 0 25px';el.style.padding=mode==='sport'?'20px 0 24px':'0';$('[data-heading-motif]',el).style.display=mode==='sport'?'block':'none';box.style.display=mode==='circle'?'inline-block':'block';num.style.display='block';num.style.width=mode==='circle'?'52px':'';num.style.height=mode==='circle'?'52px':'';num.style.margin=mode==='circle'?'0 auto 8px':'0 0 3px';num.style.borderRadius=mode==='circle'?'50%':'0';num.style.background=mode==='circle'?'#e00030':'transparent';num.style.color=mode==='circle'?'#fff':'#f7d6dd';num.style.fontSize=mode==='circle'?'26px':'62px';num.style.lineHeight=mode==='circle'?'52px':'1';title.style.display=mode==='circle'?'inline-block':'block';$('[data-heading-line]',el).style.display=mode==='circle'?'block':'none';$('[data-heading-source-line]',el).style.display=mode==='pale'?'block':'none';$('[data-heading-sport-line]',el).style.display=mode==='sport'?'block':'none'});
-  $$('[data-heading-level="2"]',article).forEach(el=>{const box=$('[data-heading-box]',el),line=$('[data-heading-line]',el),mark=$('[data-heading-marker]',el),bar=$('[data-heading-bar]',el);box.style.border=o.heading2==='cards'?'1px solid #e5e5e5':'0';box.style.borderRadius=o.heading2==='cards'?'6px':'0';box.style.padding=o.heading2==='cards'?'12px 15px':'8px 0';line.style.display=o.heading2==='cards'?'none':'block';bar.style.display=o.headingmark==='bar'?'inline-block':'none';if(mark){const source=mark.dataset.sourceMarker,n='①②③④⑤⑥⑦⑧⑨⑩⑪⑫⑬⑭⑮⑯⑰⑱⑲⑳'.indexOf(source)+1;mark.style.display=o.headingmark==='bar'?'none':'inline-block';mark.textContent=o.headingmark==='plain'?(n?String(n):source.replace(/[.、．)]$/,'')):source}});
+  $$('[data-heading-level="1"]',article).forEach(el=>{
+    const mode=o.heading1,num=$('[data-heading-number]',el),box=$('[data-heading-box]',el),title=$('[data-heading-title]',el);
+    if(el.hasAttribute('data-heading-final')){
+      el.style.margin=mode==='circle'?'50px 0 25px':'58px 0 25px';
+      el.style.textAlign=mode==='sport'?'left':'center';
+      box.style.display=mode==='circle'?'inline-block':'block';
+      box.style.textAlign=mode==='sport'?'left':'center';
+      title.style.display='inline-block';
+      title.style.padding='0';
+      title.style.borderRadius='0';
+      title.style.background='transparent';
+      title.style.color='#181818';
+      title.style.fontSize='19px';
+      title.style.lineHeight='1.4';
+      $('[data-heading-motif]',el).style.display=mode==='sport'?'block':'none';
+      $('[data-heading-line]',el).style.display=mode==='circle'?'block':'none';
+      $('[data-heading-source-line]',el).style.display=mode==='pale'?'block':'none';
+      $('[data-heading-sport-line]',el).style.display=mode==='sport'?'block':'none';
+      return;
+    }
+    el.style.margin=mode==='circle'?'50px 0 25px':'58px 0 25px';el.style.padding=mode==='sport'?'20px 0 24px':'0';$('[data-heading-motif]',el).style.display=mode==='sport'?'block':'none';box.style.display=mode==='circle'?'inline-block':'block';num.style.display='block';num.style.width=mode==='circle'?'52px':'';num.style.height=mode==='circle'?'52px':'';num.style.margin=mode==='circle'?'0 auto 8px':'0 0 3px';num.style.borderRadius=mode==='circle'?'50%':'0';num.style.background=mode==='circle'?'#e00030':'transparent';num.style.color=mode==='circle'?'#fff':'#f7d6dd';num.style.fontSize=mode==='circle'?'26px':'62px';num.style.lineHeight=mode==='circle'?'52px':'1';title.style.display=mode==='circle'?'inline-block':'block';$('[data-heading-line]',el).style.display=mode==='circle'?'block':'none';$('[data-heading-source-line]',el).style.display=mode==='pale'?'block':'none';$('[data-heading-sport-line]',el).style.display=mode==='sport'?'block':'none'
+  });
+  $$('[data-heading-level="2"]',article).forEach(el=>{const box=$('[data-heading-box]',el),line=$('[data-heading-line]',el),mark=$('[data-heading-marker]',el),bar=$('[data-heading-bar]',el);box.style.display=o.heading2==='cards'?'block':'inline-block';box.style.width=o.heading2==='cards'?'100%':'auto';box.style.border=o.heading2==='cards'?'1px solid #e5e5e5':'0';box.style.borderRadius=o.heading2==='cards'?'6px':'0';box.style.padding=o.heading2==='cards'?'12px 15px':'8px 0';line.style.display=o.heading2==='cards'?'none':'block';bar.style.display=o.headingmark==='bar'?'inline-block':'none';if(mark){const source=mark.dataset.sourceMarker,n='①②③④⑤⑥⑦⑧⑨⑩⑪⑫⑬⑭⑮⑯⑰⑱⑲⑳'.indexOf(source)+1;mark.style.display=o.headingmark==='bar'?'none':'inline-block';mark.textContent=o.headingmark==='plain'?(n?String(n):source.replace(/[.、．)]$/,'')):source}});
   $$('[data-underline]',article).forEach(el=>el.style.textDecorationColor=o.underline==='gray'?'#aaa':'#c36c7e');
   const colors={yellow:'#fff6b8',pink:'#ffe7ed',blue:'#e7f2ff',mint:'#e4f5eb'};
   $$('[data-highlight]',article).forEach(el=>{el.style.background=colors[o.highlight];el.style.padding='3px 0';el.style.borderRadius='2px'});
